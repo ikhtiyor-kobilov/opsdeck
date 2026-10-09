@@ -48,3 +48,27 @@ services:
       nofile:
         soft: 65536
         hard: 65536
+
+  # Optional automated backup sidecar. Dumps the database on a schedule,
+  # gzips it into ./backups, prunes by retention, and optionally pushes to
+  # S3-compatible storage. Uncomment to enable; `make backup` still works
+  # for on-demand dumps alongside this.
+  # backup:
+  #   image: postgres:17-alpine
+  #   restart: unless-stopped
+  #   depends_on:
+  #     db:
+  #       condition: service_healthy
+  #   environment:
+  #     PGHOST: db
+  #     PGUSER: ${POSTGRES_USER:-opsdeck}
+  #     PGPASSWORD: ${POSTGRES_PASSWORD:-opsdeck}
+  #     PGDATABASE: ${POSTGRES_DB:-opsdeckbook}
+  #     BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+  #     BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+  #     BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+  #   entrypoint: ["/bin/sh", "/opt/backup.sh"]
+  #   volumes:
+  #     - ./docker/backup.sh:/opt/backup.sh:ro
+  #     - ./backups:/backups
+  #   networks: [opsdeck]

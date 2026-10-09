@@ -23,7 +23,9 @@ A practical, ordered checklist for taking OpsDeckBook to production. Items marke
 
 - [ ] **[blocker]** Postgres runs on persistent storage (`opsdeck-pgdata` volume or a
       managed instance).
-- [ ] Nightly backups scheduled: `make backup` (or `pg_dump` in cron).
+- [ ] Nightly backups scheduled: `make backup` (or `pg_dump` in cron), or uncomment
+      the `backup` service in `docker-compose.prod.yml` for an in-stack sidecar
+      (`BACKUP_INTERVAL_HOURS` / `BACKUP_RETENTION_DAYS` / `BACKUP_S3_BUCKET` in `.env`).
       Verify a restore on a scratch database: `make restore FILE=…`.
 - [ ] Migrations apply automatically on container boot (`scripts/migrate.mjs`,
       tracked in `opsdeckbook_migrations`). New schema → `make migrations` first.
