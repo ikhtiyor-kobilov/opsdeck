@@ -1,0 +1,69 @@
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { services } from "@/db/schema";
+import { apiError, json, readBody, withWriter } from "@/lib/api";
+import { logActivity } from "@/lib/auth";
+import { serviceInputSchema } from "@/lib/validation";
+
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+export const PATCH = withWriter(async ({ user, request, params }) => {
+  const { id } = await params;
+  const serviceId = Number(id);
+  if (!Number.isInteger(serviceId)) return apiError("Invalid service id", 400);
+
+  const input = await readBody(request, serviceInputSchema.partial());
+  const existing = await db.select().from(services).where(eq(services.id, serviceId)).limit(1);
+  const current = existing[0];
+  if (!current) return apiError("Service not found", 404);
+
+  const [updated] = await db
+    .update(services)
+    .set({
+      name: input.name ?? current.name,
+      description: input.description === undefined ? current.description : input.description,
+      tier: input.tier ?? current.tier,
+      status: input.status ?? current.status,
+      ownerTeam: input.ownerTeam === undefined ? current.ownerTeam : input.ownerTeam,
+      onCallChannel: input.onCallChannel === undefined ? current.onCallChannel : input.onCallChannel,
+      repoUrl: input.repoUrl === undefined ? current.repoUrl : input.repoUrl || null,
+      dashboardUrl: input.dashboardUrl === undefined ? current.dashboardUrl : input.dashboardUrl || null,
+      logsUrl: input.logsUrl === undefined ? current.logsUrl : input.logsUrl || null,
+      updatedAt: new Date(),
+    })
+    .where(eq(services.id, serviceId))
+    .returning();
+
+  if (input.status && input.status !== current.status) {
+    await logActivity({
+      actorId: user.id,
+      actorName: user.name,
+      verb: "updated",
+      entity: "service",
+      entityId: serviceId,
+      summary: `set ${updated.name} health to ${input.status.replace("_", " ")}`,
+      meta: { from: current.status, to: input.status },
+    });
+  }
+
+  return json({ service: updated });
+});
+
+export const DELETE = withWriter(async ({ user, params }) => {
+  const { id } = await params;
+  const serviceId = Number(id);
+  if (!Number.isInteger(serviceId)) return apiError("Invalid service id", 400);
+  const [deleted] = await db.delete(services).where(eq(services.id, serviceId)).returning();
+  if (!deleted) return apiError("Service not found", 404);
+  await logActivity({
+    actorId: user.id,
+    actorName: user.name,
+    verb: "deleted",
+    entity: "service",
+    entityId: serviceId,
+    summary: `removed service ${deleted.name}`,
+  });
+  return json({ ok: true });
+}, "content:delete");

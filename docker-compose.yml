@@ -1,0 +1,70 @@
+name: opsdeckbook
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-opsdeck}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opsdeck}
+      POSTGRES_DB: ${POSTGRES_DB:-opsdeckbook}
+    volumes:
+      - opsdeck-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opsdeck} -d ${POSTGRES_DB:-opsdeckbook}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - opsdeck
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-opsdeck}:${POSTGRES_PASSWORD:-opsdeck}@db:5432/${POSTGRES_DB:-opsdeckbook}
+      # First-run bootstrap: one workspace admin is created when the users table
+      # is empty. No sample data is ever seeded.
+      OPSDECK_ADMIN_EMAIL: ${OPSDECK_ADMIN_EMAIL:?set OPSDECK_ADMIN_EMAIL in .env}
+      OPSDECK_ADMIN_PASSWORD: ${OPSDECK_ADMIN_PASSWORD:?set OPSDECK_ADMIN_PASSWORD in .env}
+      OPSDECK_INSECURE_COOKIES: ${OPSDECK_INSECURE_COOKIES:-false}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "scripts/healthcheck.mjs"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+    networks:
+      - opsdeck
+
+  # Optional TLS reverse proxy. Uncomment and put a Caddyfile next to this
+  # compose file to expose OpsDeckBook on https://ops.yourdomain.io.
+  # proxy:
+  #   image: caddy:2-alpine
+  #   restart: unless-stopped
+  #   depends_on: [app]
+  #   ports: ["80:80", "443:443"]
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy-data:/data
+  #   networks: [opsdeck]
+
+volumes:
+  opsdeck-pgdata:
+  # caddy-data:
+
+networks:
+  opsdeck:
+    driver: bridge

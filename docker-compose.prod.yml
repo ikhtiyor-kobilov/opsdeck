@@ -1,0 +1,50 @@
+# Hardened production overlay.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Adds: init (proper signal handling / zombie reaping), resource limits, log
+# rotation, read-only container filesystem with a writable tmpfs, automatic
+# restart and an internal-only database (no published port).
+
+services:
+  db:
+    restart: always
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    # Do not publish Postgres outside the compose network in production.
+    ports: !override []
+
+  app:
+    restart: always
+    init: true
+    logging: *logging
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /app/.next/cache:size=256m
+    environment:
+      NODE_ENV: production
+      # Optional: protects the Prometheus endpoint with a bearer token.
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1024M
+        reservations:
+          memory: 256M
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536

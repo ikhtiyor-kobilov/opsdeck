@@ -1,0 +1,62 @@
+# OpsDeckBook — example Prometheus alerting rules.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#   # then point Prometheus at the app and load this file:
+#   #   scrape_configs → job_name: opsdeckbook, authorization: credentials: $METRICS_TOKEN
+#
+groups:
+  - name: opsdeckbook
+    rules:
+      - alert: OpsDeckBookDown
+        expr: opsdeck_up == 0 or absent(opsdeck_up)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OpsDeckBook is unreachable or cannot reach Postgres"
+          description: "The console is not scraping. Check `docker compose ps` and app logs."
+
+      - alert: OpsDeckBookHighMemory
+        expr: opsdeck_process_memory_heap_bytes > 700e6
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "OpsDeckBook heap usage above 700MB"
+          description: "Consider raising the container memory limit in docker-compose.prod.yml."
+
+      - alert: OpsDeckBookSev1OpenTooLong
+        expr: opsdeck_incidents_open_by_severity{severity="sev1"} > 0
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "A SEV1 incident has been open for more than 30 minutes"
+          description: "No SEV1 should stay unresolved this long — page the incident commander."
+
+      - alert: OpsDeckBookNoOnCall
+        expr: opsdeck_oncall_active == 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Nobody is on call"
+          description: "Schedule a rotation so pages always reach a human."
+
+      - alert: OpsDeckBookServicesDegraded
+        expr: opsdeck_services_degraded > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} service(s) not operational"
+          description: "Service health has been degraded for 10 minutes."
+
+      - alert: OpsDeckBookMTTRRegressing
+        expr: opsdeck_mttr_seconds_7d > 7200
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: "Weekly MTTR above 2 hours"
+          description: "Review recent postmortems for repeated root causes."
