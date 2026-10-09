@@ -5,6 +5,19 @@ export const loginSchema = z.object({
   password: z.string().min(6, "At least 6 characters"),
 });
 
+export const totpLoginSchema = z.object({
+  challenge: z.string().min(1).max(200),
+  code: z.string().min(5).max(16),
+});
+
+export const totpEnableSchema = z.object({
+  code: z.string().min(6).max(6),
+});
+
+export const totpDisableSchema = z.object({
+  password: z.string().min(1),
+});
+
 export const runbookInputSchema = z.object({
   title: z.string().min(4, "Title must be at least 4 characters").max(160),
   slug: z.string().min(3).max(60).optional(),
@@ -111,6 +124,10 @@ export const teamPatchSchema = z.object({
   active: z.boolean().optional(),
   accent: z.enum(["cyan", "violet", "emerald", "amber", "rose"]).optional(),
   password: z.string().min(8).max(200).optional(),
+  // Admin-only escape hatch for a locked-out user (lost device + no
+  // recovery codes left): clears totpEnabled/totpSecret/backup codes so
+  // they can sign in with just their password, then re-enroll.
+  resetTotp: z.boolean().optional(),
 });
 
 export const runSchema = z.object({

@@ -77,7 +77,7 @@ A practical, ordered checklist for taking OpsDeckBook to production. Items marke
 | --- | --- | --- |
 | Single-instance scheduler | Reminder/Telegram sweeps and the in-process poller run inside the app process. | One app replica per database; or set `pollingEnabled: false` and drive `/api/cron/reminders` with an external scheduler using `CRON_TOKEN`. |
 | In-memory rate limiting | Login throttling and the RBAC/settings caches are per process. | Keep a single replica, or front the app with a proxy that also rate-limits. |
-| No 2FA / SSO yet | Password auth only (scrypt, per-user salt). | Put the app behind your SSO/VPN/zero-trust layer, or restrict at the network level. |
+| No SSO yet | TOTP 2FA is built in (Profile → Two-factor authentication); SAML/OIDC is not. | Put the app behind your SSO/VPN/zero-trust layer for org-wide SSO, or rely on per-user TOTP + strong passwords. |
 | No email transport | Password resets are performed by an admin. | Admin resets via Team & access; account is deactivated in one click. |
 | Retention windows | Read notifications kept 90 days, audit trail 180 days (auto-pruned). | Export to your SIEM via the audit page if you need longer retention. |
 | i18n coverage | Console chrome, forms, empty states and errors are translated (uz/en/ru); a few deep detail strings remain English. | Add keys in `src/lib/dictionaries.ts` — all three languages are validated together. |

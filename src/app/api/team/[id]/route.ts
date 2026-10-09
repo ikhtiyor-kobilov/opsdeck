@@ -37,6 +37,9 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       active: input.active ?? current.active,
       accent: input.accent ?? current.accent,
       passwordHash: input.password ? hashPassword(input.password) : current.passwordHash,
+      ...(input.resetTotp
+        ? { totpEnabled: false, totpSecret: null, totpBackupCodes: [] }
+        : {}),
     })
     .where(eq(users.id, userId))
     .returning({ id: users.id, name: users.name, role: users.role, active: users.active });
@@ -47,7 +50,9 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
     verb: "updated",
     entity: "user",
     entityId: userId,
-    summary: `updated access for ${updated.name}`,
+    summary: input.resetTotp
+      ? `reset two-factor authentication for ${updated.name}`
+      : `updated access for ${updated.name}`,
   });
 
   return json({ user: updated });

@@ -75,6 +75,14 @@ export const users = pgTable(
     telegramEnabled: boolean("telegram_enabled").notNull().default(false),
     passwordHash: text("password_hash").notNull(),
     active: boolean("active").notNull().default(true),
+    // TOTP (RFC 6238) two-factor auth. `totpSecret` is written as soon as the
+    // user opens the setup screen but `totpEnabled` only flips to true after
+    // they prove possession with a valid code — see src/lib/totp.ts.
+    totpSecret: text("totp_secret"),
+    totpEnabled: boolean("totp_enabled").notNull().default(false),
+    // One-time recovery codes, each stored as a sha256 hash (never plaintext).
+    // Consumed and removed from the array on use.
+    totpBackupCodes: jsonb("totp_backup_codes").$type<string[]>().default([]),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { createSession, logActivity, verifyPassword } from "@/lib/auth";
+import { createLoginChallenge, createSession, logActivity, verifyPassword } from "@/lib/auth";
 import { ensureBootstrap } from "@/lib/bootstrap";
 import { apiError, json, readBody } from "@/lib/api";
 import { loginSchema } from "@/lib/validation";
@@ -64,6 +64,15 @@ export async function POST(request: Request) {
       return apiError("Invalid email or password", 401);
     }
 
+    attempts.delete(ip);
+
+    if (user.totpEnabled) {
+      // Password is correct but a second factor is still required — no
+      // session yet. /api/auth/login/totp redeems this challenge.
+      const challenge = createLoginChallenge(user.id);
+      return json({ requiresTotp: true, challenge });
+    }
+
     await createSession(user.id);
     await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, user.id));
     await logActivity({
@@ -75,7 +84,6 @@ export async function POST(request: Request) {
       summary: `${user.name} signed in to the console`,
     });
 
-    attempts.delete(ip);
     return json({
       user: { id: user.id, name: user.name, email: user.email, role: user.role },
     });

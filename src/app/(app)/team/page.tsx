@@ -87,7 +87,12 @@ export default async function TeamPage() {
                 >
                   {ROLE_LABEL[member.role]}
                 </Chip>
-                <RoleControls userId={member.id} role={member.role} active={member.active} />
+                <RoleControls
+                  userId={member.id}
+                  role={member.role}
+                  active={member.active}
+                  totpEnabled={member.totpEnabled}
+                />
                 {member.id !== user.id ? (
                   <DeleteButton
                     url={`/api/team/${member.id}`}

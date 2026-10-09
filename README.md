@@ -23,7 +23,7 @@ checklist, an incident is a timeline you can command, and every action is audita
 | **Service catalogue** | Tiering, ownership, paging channel, repo/dashboard/log links, health posture, runbook coverage & incident history |
 | **On-call** | Rotations (primary / secondary / escalation), live coverage, coverage-gap detection, upcoming schedule |
 | **Audit trail** | Every declaration, status change, run, publish and access change with actor + timestamp |
-| **Access control** | `admin` / `editor` / `viewer` roles, scrypt-hashed passwords, opaque hashed sessions, per-IP login rate limiting |
+| **Access control** | `admin` / `editor` / `viewer` roles, scrypt-hashed passwords, TOTP 2FA with recovery codes, opaque hashed sessions, per-IP login rate limiting |
 
 ---
 

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { PasswordForm, ProfileForm, SessionsPanel } from "@/components/profile-manager";
 import { ProfileTelegram } from "@/components/profile-telegram";
+import { ProfileTotp } from "@/components/profile-totp";
 import { getCurrentUser } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 
@@ -32,6 +33,7 @@ export default async function ProfilePage() {
         />
         <PasswordForm />
       </div>
+      <ProfileTotp />
       <ProfileTelegram />
       <SessionsPanel />
     </div>

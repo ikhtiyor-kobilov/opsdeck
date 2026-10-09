@@ -123,6 +123,60 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   };
 }
 
+/* ------------------------------------------------------- 2FA login challenge */
+
+// Issued after a correct password when the account has TOTP enabled, so a
+// session is only created after the second factor is also verified. Kept
+// in-process like the login rate limiter (documented single-instance
+// limitation — see DEPLOYMENT.md) and self-prunes on expiry.
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+
+type PendingChallenge = { userId: number; expiresAt: number };
+
+const globalForAuth = globalThis as typeof globalThis & {
+  __opsdeckLoginChallenges?: Map<string, PendingChallenge>;
+  __opsdeckChallengePruneTimer?: ReturnType<typeof setInterval>;
+};
+
+const loginChallenges = globalForAuth.__opsdeckLoginChallenges ?? new Map<string, PendingChallenge>();
+globalForAuth.__opsdeckLoginChallenges = loginChallenges;
+
+if (!globalForAuth.__opsdeckChallengePruneTimer) {
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const [token, entry] of loginChallenges) {
+      if (entry.expiresAt < now) loginChallenges.delete(token);
+    }
+  }, 60_000);
+  if (typeof timer.unref === "function") timer.unref();
+  globalForAuth.__opsdeckChallengePruneTimer = timer;
+}
+
+/** Issued once the password has checked out; redeemed by /api/auth/login/totp. */
+export function createLoginChallenge(userId: number): string {
+  const token = randomBytes(24).toString("hex");
+  loginChallenges.set(token, { userId, expiresAt: Date.now() + CHALLENGE_TTL_MS });
+  return token;
+}
+
+/**
+ * Looks up the pending challenge without consuming it, so a wrong code can
+ * be retried (rate-limited by IP in the route) until it expires.
+ */
+export function peekLoginChallenge(token: string): number | null {
+  const entry = loginChallenges.get(token);
+  if (!entry || entry.expiresAt < Date.now()) {
+    loginChallenges.delete(token);
+    return null;
+  }
+  return entry.userId;
+}
+
+/** Call once the second factor has been verified and the session created. */
+export function consumeLoginChallenge(token: string): void {
+  loginChallenges.delete(token);
+}
+
 export class AuthError extends Error {}
 
 export async function requireRole(roles: Array<User["role"]>) {

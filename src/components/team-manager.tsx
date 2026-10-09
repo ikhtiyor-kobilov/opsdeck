@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, UserPlus } from "lucide-react";
+import { Loader2, ShieldOff, UserPlus } from "lucide-react";
 import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
@@ -154,10 +154,12 @@ export function RoleControls({
   userId,
   role,
   active,
+  totpEnabled,
 }: {
   userId: number;
   role: "admin" | "editor" | "viewer";
   active: boolean;
+  totpEnabled?: boolean;
 }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -194,6 +196,21 @@ export function RoleControls({
         {pending ? <Loader2 size={10} className="animate-spin" /> : null}
         {active ? "active" : "disabled"}
       </button>
+      {totpEnabled ? (
+        <button
+          onClick={() => {
+            if (confirm("Reset 2FA for this user? They will sign in with just their password and can re-enroll.")) {
+              void patch({ resetTotp: true });
+            }
+          }}
+          disabled={pending}
+          title="Reset two-factor authentication (locked-out device / lost recovery codes)"
+          className="chip bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30"
+        >
+          <ShieldOff size={11} />
+          2FA
+        </button>
+      ) : null}
     </div>
   );
 }

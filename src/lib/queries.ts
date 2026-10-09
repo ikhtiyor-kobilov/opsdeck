@@ -523,6 +523,7 @@ export async function listTeam() {
       team: users.team,
       accent: users.accent,
       active: users.active,
+      totpEnabled: users.totpEnabled,
       lastSeenAt: users.lastSeenAt,
       createdAt: users.createdAt,
     })

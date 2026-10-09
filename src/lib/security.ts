@@ -56,6 +56,51 @@ export function newToken(bytes = 24) {
   return randomBytes(bytes).toString("hex");
 }
 
+/* ------------------------------------------------------------ rate limiting */
+
+// Shared in-process limiter (documented single-instance limitation — see
+// DEPLOYMENT.md). Buckets are namespaced so unrelated call sites (login
+// password, TOTP code, etc.) never collide on the same key.
+const globalForRateLimit = globalThis as typeof globalThis & {
+  __opsdeckRateBuckets?: Map<string, Map<string, { count: number; resetAt: number }>>;
+  __opsdeckRatePruneTimer?: ReturnType<typeof setInterval>;
+};
+
+const buckets = globalForRateLimit.__opsdeckRateBuckets ?? new Map<string, Map<string, { count: number; resetAt: number }>>();
+globalForRateLimit.__opsdeckRateBuckets = buckets;
+
+if (!globalForRateLimit.__opsdeckRatePruneTimer) {
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const bucket of buckets.values()) {
+      for (const [key, entry] of bucket) {
+        if (entry.resetAt < now) bucket.delete(key);
+      }
+    }
+  }, 60_000);
+  if (typeof timer.unref === "function") timer.unref();
+  globalForRateLimit.__opsdeckRatePruneTimer = timer;
+}
+
+/** `true` once `key` has made more than `max` calls to `bucket` within `windowMs`. */
+export function isRateLimited(bucket: string, key: string, max: number, windowMs: number): boolean {
+  const scope = buckets.get(bucket) ?? new Map<string, { count: number; resetAt: number }>();
+  buckets.set(bucket, scope);
+
+  const now = Date.now();
+  const entry = scope.get(key);
+  if (!entry || entry.resetAt < now) {
+    scope.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > max;
+}
+
+export function clearRateLimit(bucket: string, key: string): void {
+  buckets.get(bucket)?.delete(key);
+}
+
 /* ------------------------------------------------------------ password policy */
 
 export function passwordIssues(password: string, email?: string) {
