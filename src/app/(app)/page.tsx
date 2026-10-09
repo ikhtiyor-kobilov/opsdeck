@@ -22,9 +22,10 @@ import {
 } from "@/components/ui";
 import { CountUp, SpotlightPanel } from "@/components/motion";
 import { Elapsed } from "@/components/elapsed";
+import { DashboardTimeframe } from "@/components/dashboard-timeframe";
 import { getCurrentUser } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
-import { getDashboard } from "@/lib/queries";
+import { getDashboard, isTrendDays } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
 import {
   INCIDENT_STATUS,
@@ -45,8 +46,14 @@ function formatSeconds(seconds: number, t: (key: string) => string) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-export default async function DashboardPage() {
-  const [{ t }, user, data] = await Promise.all([getI18n(), getCurrentUser(), getDashboard()]);
+export default async function DashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ trend?: string }>;
+}) {
+  const { trend: trendParam } = await searchParams;
+  const trendDays = isTrendDays(Number(trendParam)) ? (Number(trendParam) as 7 | 14 | 30 | 90) : 14;
+  const [{ t }, user, data] = await Promise.all([getI18n(), getCurrentUser(), getDashboard(trendDays)]);
   const { metrics } = data;
   const sev1Active = data.openIncidents.filter((i) => i.severity === "sev1");
   const degraded = data.services.filter((s) => s.status !== "operational");
@@ -249,6 +256,7 @@ export default async function DashboardPage() {
                   title={t("dash.volume")}
                   subtitle={t("dash.volumeSub")}
                   icon={<TrendingUp size={15} />}
+                  action={<DashboardTimeframe value={data.trendDays} />}
                 />
                 <div className="px-5 py-4">
                   <BarTrend data={data.trend} />

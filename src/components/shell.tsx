@@ -510,7 +510,7 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col gap-6 p-4">
       <Link href="/" onClick={onNavigate} className="group flex items-center gap-3 px-1">
-        <Brand size={36} subtitle={collapsed ? undefined : "self-hosted ops console"} />
+        <Brand size={36} showWordmark={!collapsed} subtitle={collapsed ? undefined : "self-hosted ops console"} />
       </Link>
 
       <nav className="flex-1 space-y-5 overflow-y-auto">
@@ -811,14 +811,16 @@ export function AppShell({
             collapsed ? "w-[76px]" : "w-[252px]",
           )}
         >
-          <SidebarContent
-            user={user}
-            openIncidents={openIncidents}
-            sev1={sev1}
-            collapsed={collapsed}
-            canManageTeam={canManageTeam}
-            canManageIntegrations={canManageIntegrations}
-          />
+          <div className="h-full overflow-hidden">
+            <SidebarContent
+              user={user}
+              openIncidents={openIncidents}
+              sev1={sev1}
+              collapsed={collapsed}
+              canManageTeam={canManageTeam}
+              canManageIntegrations={canManageIntegrations}
+            />
+          </div>
           <button
             onClick={() => setCollapsed((value) => !value)}
             className="absolute -right-3 top-20 hidden size-6 items-center justify-center rounded-full border border-line bg-surface-2 text-faint transition hover:text-ink lg:flex"

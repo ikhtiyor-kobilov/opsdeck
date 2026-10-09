@@ -26,7 +26,14 @@ const incidentCard = {
 
 export const OPEN_STATUSES = ["open", "investigating", "identified", "monitoring"] as const;
 
-export async function getDashboard() {
+const TREND_DAY_OPTIONS = [7, 14, 30, 90] as const;
+export type TrendDays = (typeof TREND_DAY_OPTIONS)[number];
+
+export function isTrendDays(value: unknown): value is TrendDays {
+  return TREND_DAY_OPTIONS.includes(value as TrendDays);
+}
+
+export async function getDashboard(trendDays: TrendDays = 14) {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
   const [openIncidents, serviceRows, activity, oncallNow, trendResult, metricResult, mttaResult, runRows] =
@@ -72,7 +79,11 @@ export async function getDashboard() {
         select to_char(d.day, 'YYYY-MM-DD') as day,
                count(i.id)::int as total,
                count(i.id) filter (where i.severity in ('sev1','sev2'))::int as major
-        from generate_series(current_date - interval '13 days', current_date, interval '1 day') as d(day)
+        from generate_series(
+          current_date - ((${trendDays}::int - 1) * interval '1 day'),
+          current_date,
+          interval '1 day'
+        ) as d(day)
         left join incidents i on date_trunc('day', i.detected_at) = d.day
         group by d.day
         order by d.day
@@ -128,6 +139,7 @@ export async function getDashboard() {
     activity,
     oncallNow,
     trend,
+    trendDays,
     runRows,
     metrics: {
       openTotal: Number(m.open_total ?? 0),
