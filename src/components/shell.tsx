@@ -8,14 +8,12 @@ import {
   Bell,
   BellRing,
   CheckCheck,
-  CircleAlert,
   LayoutDashboard,
   Loader2,
   LogOut,
   Menu,
   Moon,
   PanelLeft,
-  Plus,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -79,7 +77,7 @@ function useNavigation(): { title: string; items: NavItem[] }[] {
   ];
 }
 
-function Sidebar({ compact, name, onNavigate, actions }: { compact?: boolean; name: string; onNavigate?: () => void; actions?: ReactNode }) {
+function Sidebar({ compact, name, onNavigate }: { compact?: boolean; name: string; onNavigate?: () => void }) {
   const pathname = usePathname();
   const sections = useNavigation();
   return (
@@ -88,7 +86,6 @@ function Sidebar({ compact, name, onNavigate, actions }: { compact?: boolean; na
         <Brand size={28} showWordmark={!compact} name={name} />
       </Link>
       <nav className="flex-1 space-y-5 overflow-y-auto py-3 pl-3 pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
-        {actions}
         {sections.map((section) => (
           <div key={section.title}>
             {compact ? <div className="mx-2 mb-2 border-t border-line first:hidden" /> : <p className="mb-1.5 px-2.5 text-[12px] font-medium text-faint">{section.title}</p>}
@@ -125,8 +122,9 @@ function Sidebar({ compact, name, onNavigate, actions }: { compact?: boolean; na
 
 /* ---------------------------------------------------------------- topbar */
 
+/** Tashkent for everybody, whatever zone the account uses for its records. */
 function Clock() {
-  const { timeZone, locale } = useI18n();
+  const { t } = useI18n();
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the server cannot know what the reader's clock says
@@ -135,9 +133,9 @@ function Clock() {
     return () => clearInterval(id);
   }, []);
   return (
-    <div className="figure hidden shrink-0 items-baseline gap-2 whitespace-nowrap px-1 text-[13px] text-muted md:flex" title={timeZone}>
-      <span className="text-ink">{now ? formatInZone(now, timeZone, "time", locale) : "--:--"}</span>
-      {timeZone === "UTC" ? <span>UTC</span> : <span className="hidden min-[1360px]:inline">{now ? formatInZone(now, "UTC", "time", locale) : "--:--"} UTC</span>}
+    <div className="mr-2 hidden shrink-0 items-baseline gap-2 whitespace-nowrap text-[13px] text-muted md:flex">
+      <span>{t("common.tashkent")}</span>
+      <span className="figure text-[14px] text-ink">{now ? formatInZone(now, "Asia/Tashkent", "time") : "--:--"}</span>
     </div>
   );
 }
@@ -146,11 +144,12 @@ function AlarmIndicator() {
   const { t } = useI18n();
   const { pulse } = usePulse();
   const live = pulse.firing > 0;
+  const status = live ? t("al.unacknowledged") : t("al.allClear");
   return (
-    <Link href="/alerts" aria-live="polite" className={cn("btn shrink-0 px-2.5", live ? "border-fire/60 bg-fire/15 text-danger hover:bg-fire/25" : "btn-ghost text-muted")}>
+    <Link href="/alerts" aria-live="polite" title={status} className={cn("btn shrink-0 px-2.5", live ? "border-fire/60 bg-fire/15 text-danger hover:bg-fire/25" : "btn-ghost")}>
       <Siren size={ICON} />
-      <span className="figure">{pulse.firing}</span>
-      <span className="hidden xl:inline">{live ? t("al.unacknowledged") : t("al.allClear")}</span>
+      {live ? <span className="figure">{pulse.firing}</span> : null}
+      <span className="sr-only">{status}</span>
     </Link>
   );
 }
@@ -277,7 +276,7 @@ function UserMenu({ user, roleLabel, initialTheme, statusPage }: { user: Session
   return (
     <div className="relative" ref={ref}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={user.name} className="flex rounded-control">
-        <Avatar name={user.name} accent={user.accent} size={34} />
+        <Avatar name={user.name} accent={user.accent} size={36} />
       </button>
       {open ? (
         <div className="panel panel-solid absolute right-0 z-40 mt-2 w-64 animate-pop">
@@ -487,9 +486,8 @@ type ShellProps = {
 function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspaceName, children }: ShellProps) {
   const { t } = useI18n();
   useLook(effects, user.preferences.density);
-  const { open, can } = useConsole();
+  const { open } = useConsole();
   const shortcuts = useShortcuts();
-  const declares = can.incident && open.has("incidents");
   const router = useRouter();
   const pathname = usePathname();
   const [menu, setMenu] = useState<string | null>(null);
@@ -542,17 +540,7 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
       {menuOpen ? (
         <Drawer label={t("common.menu")} onClose={() => setMenu(null)}>
           <div className="h-full w-[276px] border-r border-line bg-canvas-2">
-            <Sidebar
-              name={workspaceName}
-              onNavigate={() => setMenu(null)}
-              actions={
-                declares ? (
-                  <Link href="/incidents/new" onClick={() => setMenu(null)} className="btn btn-primary w-full sm:hidden">
-                    <Plus size={ICON} /> {t("inc.declare")}
-                  </Link>
-                ) : null
-              }
-            />
+            <Sidebar name={workspaceName} onNavigate={() => setMenu(null)} />
           </div>
           <button type="button" className="flex flex-1 items-start p-3 text-white" onClick={() => setMenu(null)} aria-label={t("common.close")}>
             <X size={24} />
@@ -579,11 +567,6 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
             <Clock />
             {open.has("alerts") ? <AlarmIndicator /> : null}
             <Notifications />
-            {declares ? (
-              <Link href="/incidents/new" aria-label={t("inc.declare")} className="btn btn-ghost max-sm:hidden">
-                <CircleAlert size={ICON} className="text-danger" /> <span className="hidden whitespace-nowrap xl:inline">{t("inc.declare")}</span>
-              </Link>
-            ) : null}
             <UserMenu user={user} roleLabel={roleLabel} initialTheme={theme} statusPage={statusPage} />
           </div>
         </header>
