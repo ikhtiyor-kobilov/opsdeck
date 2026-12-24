@@ -78,16 +78,18 @@ export const PUT = withPermission("integrations:manage", async ({ user, request 
     }),
   );
 
+  if (Object.keys(input).length === 1) return apiError("Nothing to update", 422);
   const existing = await db.select().from(webhooks).where(eq(webhooks.id, input.id)).limit(1);
   if (!existing[0]) return apiError("Webhook not found", 404);
 
   const [updated] = await db
     .update(webhooks)
     .set({
-      name: input.name ?? existing[0].name,
-      url: input.url ?? existing[0].url,
-      events: input.events ?? existing[0].events,
-      active: input.active ?? existing[0].active,
+      // Only what was sent: writing the rest back would undo what somebody else has just saved.
+      name: input.name,
+      url: input.url,
+      events: input.events,
+      active: input.active,
     })
     .where(eq(webhooks.id, input.id))
     .returning();

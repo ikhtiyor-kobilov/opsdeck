@@ -126,23 +126,24 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
   const [updated] = await db
     .update(incidents)
     .set({
-      title: input.title ?? current.title,
-      summary: input.summary === undefined ? current.summary : input.summary,
-      severity: input.severity ?? current.severity,
-      status: input.status ?? current.status,
-      impact: input.impact === undefined ? current.impact : input.impact,
-      rootCause: input.rootCause === undefined ? current.rootCause : input.rootCause,
-      resolution: input.resolution === undefined ? current.resolution : input.resolution,
-      commanderId: input.commanderId === undefined ? current.commanderId : input.commanderId,
-      serviceId: input.serviceId === undefined ? current.serviceId : input.serviceId,
-      runbookId: input.runbookId === undefined ? current.runbookId : input.runbookId,
-      duplicateOfId: input.duplicateOfId === undefined ? current.duplicateOfId : input.duplicateOfId,
-      detectedAt: input.detectedAt ? new Date(input.detectedAt) : current.detectedAt,
+      // Only what was sent: writing the rest back would undo what somebody else has just saved.
+      title: input.title,
+      summary: input.summary,
+      severity: input.severity,
+      status: statusChanged ? input.status : undefined,
+      impact: input.impact,
+      rootCause: input.rootCause,
+      resolution: input.resolution,
+      commanderId: input.commanderId,
+      serviceId: input.serviceId,
+      runbookId: input.runbookId,
+      duplicateOfId: input.duplicateOfId,
+      detectedAt: input.detectedAt ? new Date(input.detectedAt) : undefined,
       resolvedAt: statusChanged
         ? input.status === "resolved"
           ? new Date(input.resolvedAt ?? Date.now())
           : null
-        : current.resolvedAt,
+        : undefined,
       updatedAt: new Date(),
     })
     .where(eq(incidents.id, incidentId))

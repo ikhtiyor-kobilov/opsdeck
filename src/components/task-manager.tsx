@@ -8,7 +8,7 @@ import { MarkdownEditor } from "@/components/markdown-editor";
 import { SectionLink } from "@/components/section-link";
 import { Time } from "@/components/time";
 import { Avatar } from "@/components/ui";
-import { api } from "@/lib/client";
+import { api, changedFields } from "@/lib/client";
 import { calloutLabels, renderMarkdown } from "@/lib/markdown";
 import { TASK_KINDS, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/ops/options";
 import type { TaskRow } from "@/lib/ops/queries";
@@ -36,6 +36,7 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
     incidentId: task?.incidentId ?? defaults?.incidentId ?? null,
     externalRef: task?.externalRef ?? "",
   });
+  const [opened] = useState(form);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   const linked = form.serviceId || form.externalRef;
   const loadOptions = async () => {
@@ -62,7 +63,7 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
       pending={pending}
       error={error}
       submit={task ? t("common.save") : t("tk.create")}
-      onSubmit={() => void run(task ? `/api/tasks/${task.id}` : "/api/tasks", { method: task ? "PATCH" : "POST", body: form }, { toast: t(task ? "common.saved" : "tk.created"), then: onDone })}
+      onSubmit={() => void run(task ? `/api/tasks/${task.id}` : "/api/tasks", { method: task ? "PATCH" : "POST", body: task ? changedFields(form, opened) : form }, { toast: t(task ? "common.saved" : "tk.created"), then: onDone })}
       extra={
         task ? (
           <ActionButton url={`/api/tasks/${task.id}`} method="DELETE" confirm={t("common.deleteAsk")} then={onDone}>

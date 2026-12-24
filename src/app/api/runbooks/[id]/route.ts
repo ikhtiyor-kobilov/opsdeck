@@ -33,16 +33,17 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
   const [updated] = await db
     .update(runbooks)
     .set({
-      title: input.title ?? current.title,
-      summary: input.summary === undefined ? current.summary : input.summary,
-      body: input.body ?? current.body,
-      category: input.category ?? current.category,
-      track: input.track === undefined ? current.track : input.track,
-      tags: input.tags ?? current.tags,
-      status: input.status ?? current.status,
-      serviceId: input.serviceId === undefined ? current.serviceId : input.serviceId,
-      estimatedMinutes: input.estimatedMinutes ?? current.estimatedMinutes,
-      version: contentChanged ? current.version + 1 : current.version,
+      // Only what was sent: writing the rest back would undo what somebody else has just saved.
+      title: input.title,
+      summary: input.summary,
+      body: input.body,
+      category: input.category,
+      track: input.track,
+      tags: input.tags,
+      status: input.status,
+      serviceId: input.serviceId,
+      estimatedMinutes: input.estimatedMinutes,
+      version: contentChanged ? current.version + 1 : undefined,
       updatedAt: new Date(),
     })
     .where(and(eq(runbooks.id, runbookId), eq(runbooks.version, base ?? current.version)))

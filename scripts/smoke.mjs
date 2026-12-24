@@ -214,6 +214,9 @@ async function incidentFlow(admin, serviceId) {
   if (!check("incident is declared", declared.status === 201 && id, declared.json)) return;
   const moved = await admin.patch(`/api/incidents/${id}`, { status: "investigating" });
   check("incident status changes", moved.json?.incident?.status === "investigating", moved.json);
+  await Promise.all([admin.patch(`/api/incidents/${id}`, { status: "identified" }), admin.patch(`/api/incidents/${id}`, { impact: "smoke impact" }), admin.patch(`/api/incidents/${id}`, { rootCause: "smoke cause" })]);
+  const merged = (await admin.get(`/api/incidents/${id}`)).json?.incident;
+  check("edits of different fields at one time all stay", merged?.status === "identified" && merged?.impact === "smoke impact" && merged?.rootCause === "smoke cause", merged);
   check("update is posted", (await admin.post(`/api/incidents/${id}/updates`, { body: "Smoke timeline entry" })).status === 201);
   const followUp = await admin.post("/api/tasks", { title: `Smoke follow-up ${stamp}`, kind: "followup", incidentId: id });
   check("follow-up task is created", followUp.status === 201, followUp.json);

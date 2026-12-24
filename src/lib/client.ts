@@ -23,6 +23,11 @@ export async function api<T>(url: string, options: { method?: string; body?: unk
   }
 }
 
+/** What a person changed in an open form. Sending the rest too would undo what somebody else saved in the meantime. */
+export function changedFields<T extends object>(form: T, opened: T): Partial<T> {
+  return Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== opened[key as keyof T])) as Partial<T>;
+}
+
 export type UploadedFile = { id: number; key: string; name: string; mimeType: string; size: number; url: string };
 
 /** `listed` puts the file into the Files section; without it only the text that links to it knows the address. */

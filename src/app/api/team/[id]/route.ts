@@ -14,6 +14,7 @@ export const PATCH = withPermission("team:manage", async ({ user, request, param
   if (!Number.isInteger(userId)) return apiError("Invalid user id", 400);
 
   const input = await readBody(request, editOf(teamPatchSchema));
+  if (Object.entries(input).every(([key, value]) => key === "resetTotp" && !value)) return apiError("Nothing to update", 422);
   const existing = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   const current = existing[0];
   if (!current) return apiError("User not found", 404);
@@ -33,11 +34,12 @@ export const PATCH = withPermission("team:manage", async ({ user, request, param
   const [updated] = await db
     .update(users)
     .set({
-      name: input.name ?? current.name,
-      role: input.role ?? current.role,
-      team: input.team === undefined ? current.team : input.team,
-      active: input.active ?? current.active,
-      accent: input.accent ?? current.accent,
+      // Only what was sent: writing the rest back would undo what somebody else has just saved.
+      name: input.name,
+      role: input.role,
+      team: input.team,
+      active: input.active,
+      accent: input.accent,
       ...(input.password ? { passwordHash: hashPassword(input.password), mustChangePassword: current.id !== user.id } : {}),
       ...(input.resetTotp
         ? { totpEnabled: false, totpSecret: null, totpBackupCodes: [] }

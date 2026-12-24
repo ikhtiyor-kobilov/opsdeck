@@ -28,15 +28,16 @@ export const PATCH = withAuth(async ({ user, request, params }) => {
   const [updated] = await db
     .update(services)
     .set({
-      name: input.name ?? current.name,
-      description: input.description === undefined ? current.description : input.description,
-      tier: input.tier ?? current.tier,
-      status: input.status ?? current.status,
-      ownerTeam: input.ownerTeam === undefined ? current.ownerTeam : input.ownerTeam,
-      channel: input.channel === undefined ? current.channel : input.channel,
-      repoUrl: input.repoUrl === undefined ? current.repoUrl : input.repoUrl || null,
-      dashboardUrl: input.dashboardUrl === undefined ? current.dashboardUrl : input.dashboardUrl || null,
-      logsUrl: input.logsUrl === undefined ? current.logsUrl : input.logsUrl || null,
+      // Only what was sent: writing the rest back would undo what somebody else has just saved.
+      name: input.name,
+      description: input.description,
+      tier: input.tier,
+      status: input.status,
+      ownerTeam: input.ownerTeam,
+      channel: input.channel,
+      repoUrl: input.repoUrl === "" ? null : input.repoUrl,
+      dashboardUrl: input.dashboardUrl === "" ? null : input.dashboardUrl,
+      logsUrl: input.logsUrl === "" ? null : input.logsUrl,
       updatedAt: new Date(),
     })
     .where(eq(services.id, serviceId))

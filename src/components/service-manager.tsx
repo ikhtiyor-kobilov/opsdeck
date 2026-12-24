@@ -7,6 +7,7 @@ import { Field, Sheet, SheetForm, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
 import { RedirectingDelete } from "@/components/redirecting-delete";
 import type { Service } from "@/db/schema";
+import { changedFields } from "@/lib/client";
 import { SERVICE_STATUS, TIER_KEYS, cn, type ServiceStatusKey } from "@/lib/utils";
 
 export function ServiceHealth({ id, status, editable }: { id: number; status: ServiceStatusKey; editable: boolean }) {
@@ -50,9 +51,10 @@ function ServiceForm({ service, onDone }: { service: Service | null; onDone: (sl
     logsUrl: service?.logsUrl ?? "",
     repoUrl: service?.repoUrl ?? "",
   });
+  const [opened] = useState(form);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   return (
-    <SheetForm pending={pending} error={error} submit={t("common.save")} onSubmit={() => void run<{ service: { slug: string } }>(service ? `/api/services/${service.id}` : "/api/services", { method: service ? "PATCH" : "POST", body: form }, { toast: t("common.saved"), then: (data) => onDone(data.service.slug) })}>
+    <SheetForm pending={pending} error={error} submit={t("common.save")} onSubmit={() => void run<{ service: { slug: string } }>(service ? `/api/services/${service.id}` : "/api/services", { method: service ? "PATCH" : "POST", body: service ? changedFields(form, opened) : form }, { toast: t("common.saved"), then: (data) => onDone(data.service.slug) })}>
       <Field label={t("common.name")}>
         <input autoFocus={!service} required minLength={2} maxLength={80} className="input text-[15px]" value={form.name} onChange={(event) => set({ name: event.target.value })} />
       </Field>

@@ -22,7 +22,7 @@ export const PATCH = withPermission("task:manage", async ({ user, request, param
     .update(tasks)
     .set({
       ...input,
-      completedAt: status === "done" ? (current.completedAt ?? new Date()) : null,
+      completedAt: input.status === undefined ? undefined : input.status === "done" ? (current.completedAt ?? new Date()) : null,
       // A new deadline or a new assignee deserves a reminder of its own.
       ...(input.dueAt !== undefined || input.assigneeId !== undefined ? { dueNotifiedAt: null } : {}),
       updatedAt: new Date(),

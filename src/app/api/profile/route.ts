@@ -1,8 +1,8 @@
 import { cookies } from "next/headers";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { editOf, json, readBody, withAuth } from "@/lib/api";
+import { apiError, editOf, json, readBody, withAuth } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
 import { isLocale } from "@/lib/dictionaries";
 import { LOCALE_COOKIE } from "@/lib/i18n";
@@ -26,16 +26,19 @@ export const PATCH = withAuth(async ({ user, request }) => {
     }),
   );
 
+  if (Object.keys(input).length === 0) return apiError("Nothing to update", 422);
+
   const [updated] = await db
     .update(users)
     .set({
-      name: input.name ?? user.name,
-      team: input.team === undefined ? user.team : input.team,
-      timezone: input.timezone ?? user.timezone,
-      accent: input.accent ?? user.accent,
-      locale: input.locale ?? user.locale,
-      telegramEnabled: input.telegramEnabled ?? undefined,
-      preferences: input.preferences ? { ...user.preferences, ...input.preferences } : undefined,
+      // Only what was sent: writing the rest back would undo what somebody else has just saved.
+      name: input.name,
+      team: input.team,
+      timezone: input.timezone,
+      accent: input.accent,
+      locale: input.locale,
+      telegramEnabled: input.telegramEnabled,
+      preferences: input.preferences ? sql`${users.preferences} || ${JSON.stringify(input.preferences)}::jsonb` : undefined,
     })
     .where(eq(users.id, user.id))
     .returning({

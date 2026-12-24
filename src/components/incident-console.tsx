@@ -7,6 +7,7 @@ import { FileText, Image as ImageIcon, Loader2, Paperclip, Pencil, X } from "luc
 import { ActionButton, DateTimeInput, ErrorNote, Field, IdSelect, Sheet, SheetForm, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
 import { SeverityPicker } from "@/components/incident-form";
+import { changedFields } from "@/lib/client";
 import { buildIncidentTimeline, type TimelineEvent } from "@/lib/incident-timeline";
 import { INCIDENT_STATUS, INCIDENT_STATUS_ORDER, cn, durationBetween, formatBytes, type IncidentStatusKey, type SeverityKey } from "@/lib/utils";
 import { localizeError } from "@/lib/error-messages";
@@ -95,7 +96,8 @@ export function UpdateComposer({ incidentId, currentStatus }: { incidentId: numb
 export function PostmortemEditor({ incidentId, editable, ...initial }: { incidentId: number; editable: boolean; rootCause: string; resolution: string; impact: string }) {
   const { t } = useI18n();
   const { run, pending, error } = useAction();
-  const [form, setForm] = useState(initial);
+  const [edits, setEdits] = useState<Partial<typeof initial>>({});
+  const form = { ...initial, ...edits };
   const fields = [
     { key: "impact", label: t("inc.impact"), hint: t("inc.impactHint"), max: 600 },
     { key: "rootCause", label: t("inc.rootCause"), hint: t("inc.rootCauseHint"), max: 4000 },
@@ -119,12 +121,12 @@ export function PostmortemEditor({ incidentId, editable, ...initial }: { inciden
       className="space-y-4 p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void run(`/api/incidents/${incidentId}`, { method: "PATCH", body: form }, { toast: t("common.saved") });
+        void run(`/api/incidents/${incidentId}`, { method: "PATCH", body: edits }, { toast: t("common.saved"), then: () => setEdits({}) });
       }}
     >
       {fields.map((field) => (
         <Field key={field.key} label={field.label}>
-          <textarea rows={3} maxLength={field.max} className="input" placeholder={field.hint} value={form[field.key]} onChange={(event) => setForm({ ...form, [field.key]: event.target.value })} />
+          <textarea rows={3} maxLength={field.max} className="input" placeholder={field.hint} value={form[field.key]} onChange={(event) => setEdits({ ...edits, [field.key]: event.target.value })} />
         </Field>
       ))}
       <ErrorNote>{error}</ErrorNote>
@@ -254,7 +256,8 @@ export function IncidentEdit({ incidentId, core, summary, services, runbooks, co
   const { t } = useI18n();
   const { run, pending, error } = useAction();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ ...core, summary });
+  const [opened, setOpened] = useState({ ...core, summary });
+  const [form, setForm] = useState(opened);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   return (
     <>
@@ -262,6 +265,7 @@ export function IncidentEdit({ incidentId, core, summary, services, runbooks, co
         type="button"
         className="btn btn-ghost"
         onClick={() => {
+          setOpened({ ...core, summary });
           setForm({ ...core, summary });
           setOpen(true);
         }}
@@ -269,7 +273,7 @@ export function IncidentEdit({ incidentId, core, summary, services, runbooks, co
         <Pencil size={15} /> {t("common.edit")}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title={t("inc.editDetails")}>
-        <SheetForm pending={pending} error={error} submit={t("common.save")} onSubmit={() => void run(`/api/incidents/${incidentId}`, { method: "PATCH", body: { ...form, summary: form.summary || null } }, { toast: t("common.saved"), then: () => setOpen(false) })}>
+        <SheetForm pending={pending} error={error} submit={t("common.save")} onSubmit={() => void run(`/api/incidents/${incidentId}`, { method: "PATCH", body: changedFields({ ...form, summary: form.summary || null }, { ...opened, summary: opened.summary || null }) }, { toast: t("common.saved"), then: () => setOpen(false) })}>
           <Field label={t("inc.whatHappening")}>
             <input required minLength={4} maxLength={180} className="input" value={form.title} onChange={(event) => set({ title: event.target.value })} />
           </Field>

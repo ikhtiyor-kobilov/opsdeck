@@ -5,6 +5,7 @@ import { Dices, Loader2, UserPlus } from "lucide-react";
 import { ActionButton, CheckField, ErrorNote, Field, Sheet, SheetForm, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
 import { SecretOnce } from "@/components/secret";
+import { changedFields } from "@/lib/client";
 import type { listTeam } from "@/lib/queries";
 import type { RoleKey } from "@/lib/rbac";
 import { ACCENTS, cn } from "@/lib/utils";
@@ -103,9 +104,10 @@ function MemberForm({ member, roles, isSelf, canMakeAdmin, onDone }: { member: M
   const reset = useAction();
   const [password, setPassword] = useState<string | null>(null);
   const [form, setForm] = useState({ name: member.name, role: member.role as RoleKey, team: member.team ?? "", active: member.active });
+  const [opened] = useState(form);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   const url = `/api/team/${member.id}`;
-  const body = isSelf ? { name: form.name, team: form.team || null } : { ...form, team: form.team || null };
+  const body = { name: form.name, ...changedFields({ ...form, team: form.team || null }, { ...opened, team: opened.team || null }) };
   return (
     <SheetForm
       pending={pending}
