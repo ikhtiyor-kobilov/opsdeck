@@ -33,24 +33,24 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0
 
-RUN addgroup -g 1001 -S nodejs && adduser -S opsdeck -u 1001
+RUN addgroup -g 1001 -S nodejs && adduser -S opscraft -u 1001
 
 # Standalone server bundle (includes a pruned node_modules with `pg`)
-COPY --from=builder --chown=opsdeck:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=opsdeck:nodejs /app/.next/static ./.next/static
-COPY --from=builder --chown=opsdeck:nodejs /app/public ./public
+COPY --from=builder --chown=opscraft:nodejs /app/.next/standalone ./
+COPY --from=builder --chown=opscraft:nodejs /app/.next/static ./.next/static
+COPY --from=builder --chown=opscraft:nodejs /app/public ./public
 
 # Boot tooling: migrations, healthcheck, entrypoint and the SQL to apply
-COPY --chown=opsdeck:nodejs docker/migrate.mjs ./scripts/migrate.mjs
-COPY --chown=opsdeck:nodejs docker/healthcheck.mjs ./scripts/healthcheck.mjs
-COPY --chown=opsdeck:nodejs scripts/smoke.mjs ./scripts/smoke.mjs
-COPY --chown=opsdeck:nodejs docker/entrypoint.sh ./entrypoint.sh
-COPY --chown=opsdeck:nodejs drizzle ./drizzle
+COPY --chown=opscraft:nodejs docker/migrate.mjs ./scripts/migrate.mjs
+COPY --chown=opscraft:nodejs docker/healthcheck.mjs ./scripts/healthcheck.mjs
+COPY --chown=opscraft:nodejs scripts/smoke.mjs ./scripts/smoke.mjs
+COPY --chown=opscraft:nodejs docker/entrypoint.sh ./entrypoint.sh
+COPY --chown=opscraft:nodejs drizzle ./drizzle
 
 # A checkout made on Windows may carry CRLF, and then the kernel cannot find "/bin/sh\r".
-RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh && mkdir -p /app/.next/cache && chown -R opsdeck:nodejs /app/.next
+RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh && mkdir -p /app/.next/cache && chown -R opscraft:nodejs /app/.next
 
-USER opsdeck
+USER opscraft
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \

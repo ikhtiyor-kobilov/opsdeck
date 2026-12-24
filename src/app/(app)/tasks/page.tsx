@@ -8,6 +8,7 @@ import { getI18n } from "@/lib/i18n";
 import { TASK_KINDS } from "@/lib/ops/options";
 import { listMemberOptions, listTasks } from "@/lib/ops/queries";
 import { canWrite } from "@/lib/rbac";
+import { isId } from "@/lib/utils";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
@@ -19,7 +20,7 @@ const WEEK = 7 * 86_400_000;
 export default async function TasksPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; assignee?: string; open?: string; new?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("tasks")]);
   const { open, new: create, ...filter } = params;
-  const openId = Number(open) || null;
+  const openId = isId(Number(open)) ? Number(open) : null;
   const [listed, members] = await Promise.all([listTasks({ ...filter, doneSince: new Date(new Date().getTime() - WEEK) }), listMemberOptions()]);
   // A linked task opens even if the filters or its age keep it off the board.
   const linked = openId && !listed.some((task) => task.id === openId) ? await listTasks({ id: openId }) : [];

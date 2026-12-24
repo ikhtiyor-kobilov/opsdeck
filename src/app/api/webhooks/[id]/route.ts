@@ -16,7 +16,7 @@ export const POST = withPermission("integrations:manage", async ({ user, params 
   const [hook] = await db.select().from(webhooks).where(eq(webhooks.id, webhookId)).limit(1);
   if (!hook) return apiError("Webhook not found", 404);
   const result = await deliverWebhook(hook, "test", {
-    message: "OpsDeckBook webhook test delivery",
+    message: "OpsCraft webhook test delivery",
     triggeredBy: user.name,
   });
 

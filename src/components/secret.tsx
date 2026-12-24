@@ -2,18 +2,22 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { useToast } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
+import { copyText } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
 export function CopyButton({ text, className }: { text: string; className?: string }) {
   const { t } = useI18n();
+  const toast = useToast();
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
       className={cn("btn btn-ghost btn-sm shrink-0", className)}
       onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => {
+        void copyText(text).then((ok) => {
+          if (!ok) return toast(t("common.copyFailed"));
           setCopied(true);
           setTimeout(() => setCopied(false), 1600);
         });

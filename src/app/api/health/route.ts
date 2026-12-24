@@ -12,7 +12,7 @@ export async function GET() {
     await db.execute(sql`select 1`);
     return Response.json({
       ok: true,
-      service: "opsdeckbook",
+      service: "opscraft",
       version: APP_VERSION,
       database: "connected",
       latencyMs: Date.now() - startedAt,
@@ -20,6 +20,6 @@ export async function GET() {
     });
   } catch (error) {
     createLogger("health").error("database check failed", { err: serializeError(error) });
-    return Response.json({ ok: false, service: "opsdeckbook", version: APP_VERSION, database: "unreachable" }, { status: 503 });
+    return Response.json({ ok: false, service: "opscraft", version: APP_VERSION, database: "unreachable" }, { status: 503 });
   }
 }

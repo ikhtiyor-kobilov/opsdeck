@@ -49,7 +49,7 @@ export const GET = withAuth(async ({ user, request, params }) => {
   return new Response(toCsv(await wanted.rows(), wanted.columns), {
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="opsdeck-${kind}-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "content-disposition": `attachment; filename="opscraft-${kind}-${new Date().toISOString().slice(0, 10)}.csv"`,
       "cache-control": "no-store",
     },
   });

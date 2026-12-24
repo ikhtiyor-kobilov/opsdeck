@@ -29,7 +29,7 @@ export function StatusStepper({ incidentId, current }: { incidentId: number; cur
             aria-current={status === current ? "step" : undefined}
             onClick={() => void run(`/api/incidents/${incidentId}`, { method: "PATCH", body: { status } }, { toast: t("inc.statusSaved") })}
             className={cn(
-              "h-9 min-w-[104px] flex-1 rounded-control px-3 text-[14px] font-medium transition-colors",
+              "min-h-10 min-w-[104px] flex-1 rounded-control px-2 py-1.5 text-[14px] leading-tight font-medium transition-colors",
               status === current ? cn(INCIDENT_STATUS[status].className, "ring-1 ring-inset") : index < reached ? "bg-surface-2 text-ink" : "bg-surface-2 text-muted",
               status !== current && "hover:bg-line hover:text-ink",
             )}

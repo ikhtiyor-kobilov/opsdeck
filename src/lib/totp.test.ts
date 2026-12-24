@@ -71,7 +71,7 @@ describe("TOTP", () => {
     const uri = totpUri(secret, "user@example.com");
     expect(uri).toMatch(/^otpauth:\/\/totp\//);
     expect(uri).toContain(`secret=${secret}`);
-    expect(uri).toContain("issuer=OpsDeckBook");
+    expect(uri).toContain("issuer=OpsCraft");
     expect(uri).toContain(encodeURIComponent("user@example.com"));
   });
 });

@@ -69,7 +69,7 @@ export const POST = withAuth(async ({ user, request }) => {
 
   const result = await sendTelegramMessage(
     chatId,
-    `<b>OpsDeckBook</b>\n${escapeHtml(user.name)} ✓`,
+    `<b>OpsCraft</b>\n${escapeHtml(user.name)} ✓`,
   );
   return json(result.ok ? { ok: true } : { error: result.error }, result.ok ? 200 : 422);
 });

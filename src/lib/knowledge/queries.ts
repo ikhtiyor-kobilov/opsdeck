@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { documentRevisions, documents, files, sheetRows, sheets } from "@/db/schema";
 import { visibleTo } from "@/lib/knowledge/access";
 import { PAPER_KINDS, type PaperKind } from "@/lib/knowledge/options";
+import { isId } from "@/lib/utils";
 
 const like = (text: string) => `%${text.trim().replace(/[\\%_]/g, "\\$&")}%`;
 
@@ -70,7 +71,7 @@ export async function listFolders(userId: number): Promise<string[]> {
 }
 
 export async function getText(id: number, section: "notes" | "documents") {
-  if (!Number.isInteger(id) || id <= 0) return null;
+  if (!isId(id)) return null;
   const [row] = await db
     .select()
     .from(documents)
@@ -113,7 +114,7 @@ export async function listSheets(userId: number, filter: { q?: string; limit?: n
 }
 
 export async function getSheet(id: number) {
-  if (!Number.isInteger(id) || id <= 0) return null;
+  if (!isId(id)) return null;
   const [row] = await db.select().from(sheets).where(eq(sheets.id, id)).limit(1);
   return row ?? null;
 }

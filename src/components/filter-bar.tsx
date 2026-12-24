@@ -15,7 +15,18 @@ export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { pl
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
-  const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const inAddress = searchParams.get("q") ?? "";
+  const [query, setQuery] = useState(inAddress);
+  // The back button changes the address under the box. What this box wrote there itself must not undo later typing.
+  const [seen, setSeen] = useState(inAddress);
+  const [sent, setSent] = useState(inAddress);
+  if (seen !== inAddress) {
+    setSeen(inAddress);
+    if (inAddress !== sent) {
+      setQuery(inAddress);
+      setSent(inAddress);
+    }
+  }
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -40,7 +51,10 @@ export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { pl
             const { value } = event.target;
             setQuery(value);
             clearTimeout(timer.current);
-            timer.current = setTimeout(() => push("q", value.trim()), 300);
+            timer.current = setTimeout(() => {
+              setSent(value.trim());
+              push("q", value.trim());
+            }, 300);
           }}
           placeholder={placeholder}
           aria-label={placeholder}
@@ -76,6 +90,7 @@ export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { pl
           onClick={() => {
             clearTimeout(timer.current);
             setQuery("");
+            setSent("");
             // `keep` is part of where we are, not of the filter.
             const kept = keep ? searchParams.get(keep) : null;
             startTransition(() => router.replace(keep && kept ? `${pathname}?${new URLSearchParams({ [keep]: kept })}` : pathname, { scroll: false }));

@@ -16,7 +16,7 @@ export function isValidTimeZone(zone: string | null | undefined): zone is string
 }
 
 /** Zone given to new accounts until they pick their own in the profile. */
-export function defaultTimeZone(raw = process.env.OPSDECK_TIMEZONE): string {
+export function defaultTimeZone(raw = process.env.OPSCRAFT_TIMEZONE): string {
   return isValidTimeZone(raw) ? raw : "UTC";
 }
 

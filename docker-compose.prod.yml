@@ -58,9 +58,9 @@ services:
         condition: service_healthy
     environment:
       PGHOST: db
-      PGUSER: ${POSTGRES_USER:-opsdeck}
-      PGPASSWORD: ${POSTGRES_PASSWORD:-opsdeck}
-      PGDATABASE: ${POSTGRES_DB:-opsdeckbook}
+      PGUSER: ${POSTGRES_USER:-opscraft}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-opscraft}
+      PGDATABASE: ${POSTGRES_DB:-opscraft}
       BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
       BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
@@ -75,4 +75,4 @@ services:
       - ./docker/backup.sh:/opt/backup.sh:ro
       - ./backups:/backups
     networks:
-      - opsdeck
+      - opscraft

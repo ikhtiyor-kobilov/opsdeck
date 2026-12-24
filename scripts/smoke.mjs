@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * OpsDeckBook end-to-end check against a running server.
+ * OpsCraft end-to-end check against a running server.
  *
  *   node scripts/smoke.mjs <baseUrl> <email> <password> [--full]
  *   SMOKE_BASE_URL=… SMOKE_EMAIL=… SMOKE_PASSWORD=… node scripts/smoke.mjs
@@ -54,7 +54,7 @@ function client(bearer) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const session = response.headers.getSetCookie().find((line) => line.startsWith("opsdeck_session="));
+    const session = response.headers.getSetCookie().find((line) => line.startsWith("opscraft_session="));
     if (session) cookie = session.split(";")[0];
     const text = await response.text();
     let json = null;
@@ -300,7 +300,7 @@ async function machineAccess(admin) {
   check("a revoked token is dead", (await script.get("/api/incidents")).status === 401);
 
   const metrics = await admin.get("/api/metrics");
-  check("metrics are exposed", metrics.status === 200 && /^opsdeck_alerts_firing\{/m.test(metrics.text), metrics.status);
+  check("metrics are exposed", metrics.status === 200 && /^opscraft_alerts_firing\{/m.test(metrics.text), metrics.status);
   for (const kind of ["incidents", "runbooks", "activity"]) check(`export ${kind}`, (await admin.get(`/api/export/${kind}`)).status === 200);
   check("live counters answer", (await admin.get("/api/pulse")).status === 200);
   check("notifications answer", Array.isArray((await admin.get("/api/notifications")).json?.items));
@@ -387,7 +387,7 @@ async function scopes(admin, operator, viewer) {
 }
 
 async function main() {
-  console.log(`\nOpsDeckBook smoke test on ${baseUrl}${full ? " (full)" : ""}\n`);
+  console.log(`\nOpsCraft smoke test on ${baseUrl}${full ? " (full)" : ""}\n`);
   const admin = client();
   if (!(await access(admin))) return;
   await pages(admin);

@@ -13,7 +13,7 @@ export function Crash({ error, reset }: { error: Error & { digest?: string }; re
   }, [error]);
   return (
     <div className="mx-auto flex min-h-[60dvh] max-w-xl flex-col items-start justify-center gap-4 px-5 py-12">
-      <h1 className="text-[clamp(24px,4vw,34px)]">{translate(locale, "err.crash")}</h1>
+      <h1 className="text-[clamp(20px,3vw,27px)]">{translate(locale, "err.crash")}</h1>
       <p className="text-[15px] text-muted">{translate(locale, "err.crashHint")}</p>
       {error.digest ? (
         <p className="text-[14px] text-muted">

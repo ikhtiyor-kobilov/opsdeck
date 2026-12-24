@@ -1,5 +1,5 @@
 #!/bin/sh
-# OpsDeckBook backup sidecar.
+# OpsCraft backup sidecar.
 #
 # Runs in the postgres:17-alpine image, so pg_dump matches the server, as the
 # `backup` service of docker-compose.prod.yml. Each cycle: dump, check that the
@@ -9,7 +9,7 @@
 #   BACKUP_INTERVAL_HOURS                 default 24
 #   BACKUP_RETENTION_DAYS                 default 14
 #   BACKUP_DIR                            default /backups
-#   BACKUP_S3_BUCKET                      e.g. s3://ops-backups/opsdeckbook
+#   BACKUP_S3_BUCKET                      e.g. s3://ops-backups/opscraft
 #                                         (needs the aws CLI in the image)
 #
 #   backup.sh once      a single dump, exits non-zero when it fails
@@ -22,10 +22,10 @@ BACKUP_DIR="${BACKUP_DIR:-/backups}"
 INTERVAL_HOURS="${BACKUP_INTERVAL_HOURS:-24}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 
-log() { echo "[opsdeckbook:backup] $(date -u +%Y-%m-%dT%H:%M:%SZ) $1"; }
+log() { echo "[opscraft:backup] $(date -u +%Y-%m-%dT%H:%M:%SZ) $1"; }
 
 run_backup() {
-  file="${BACKUP_DIR}/opsdeckbook-$(date -u +%Y%m%d-%H%M%S).sql.gz"
+  file="${BACKUP_DIR}/opscraft-$(date -u +%Y%m%d-%H%M%S).sql.gz"
   partial="${file}.partial"
 
   # --clean lets the file be restored over an existing database.
@@ -55,7 +55,7 @@ run_backup() {
   fi
 
   # Reached only after a good dump, so a broken database never eats old copies.
-  find "$BACKUP_DIR" -name 'opsdeckbook-*.sql.gz' -mtime "+${RETENTION_DAYS}" -delete
+  find "$BACKUP_DIR" -name 'opscraft-*.sql.gz' -mtime "+${RETENTION_DAYS}" -delete
 }
 
 case "${1:-loop}" in
@@ -65,7 +65,7 @@ case "${1:-loop}" in
     ;;
   check)
     # One hour of slack for a slow dump.
-    recent="$(find "$BACKUP_DIR" -name 'opsdeckbook-*.sql.gz' -mmin "-$((INTERVAL_HOURS * 60 + 60))" | head -n 1)"
+    recent="$(find "$BACKUP_DIR" -name 'opscraft-*.sql.gz' -mmin "-$((INTERVAL_HOURS * 60 + 60))" | head -n 1)"
     [ -n "$recent" ]
     ;;
   loop)

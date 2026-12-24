@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noteTitle, outline, parseRunSteps, renderMarkdown, toggleTask } from "./markdown";
+import { noteBody, noteTitle, outline, parseRunSteps, renderMarkdown, stepHtml, toggleTask } from "./markdown";
 
 describe("renderMarkdown", () => {
   // Each of these used to match no block rule and spin forever.
@@ -20,11 +20,24 @@ describe("renderMarkdown", () => {
     expect(renderMarkdown("| a | b |\n|---|---|\n| 1 | 2 |")).toContain("<td>1</td>");
     expect(renderMarkdown("- [x] done")).toContain("is-done");
   });
+  it("keeps counting after a command between two numbered steps", () => {
+    const html = renderMarkdown("1. stop\n   ```bash\n   systemctl stop x\n   ```\n2. start\n   - check\n3. done");
+    expect(html).toContain('<ol start="2">');
+    expect(html).toContain('<ol start="3">');
+    expect(html).toContain('<ul style="margin-left:1.35rem">');
+    expect(html).toContain("<code>systemctl stop x</code>");
+  });
+  it("shows the markup of a step without links inside the button", () => {
+    expect(stepHtml("run `df -h`, see [wiki](https://a.b) <b>")).toBe("run <code>df -h</code>, see wiki &lt;b&gt;");
+  });
 });
 
 describe("parseRunSteps", () => {
   it("ignores checkboxes inside code fences", () => {
     expect(parseRunSteps("- [ ] one\n```\n- [ ] not a step\n```\n- [x] two").map((s) => s.text)).toEqual(["one", "two"]);
+  });
+  it("takes every line that is drawn as a checkbox", () => {
+    expect(parseRunSteps("1. [ ] one\n2) [x] two").map((s) => s.text)).toEqual(["one", "two"]);
   });
 });
 
@@ -47,6 +60,13 @@ describe("notes", () => {
     expect(noteTitle("![rasm](/api/files/x)\n- [ ] logni [ko'rish](https://a.b)")).toBe("logni ko'rish");
     expect(noteTitle("![rasm](/api/files/x)")).toBe("");
     expect(noteTitle("so'z ".repeat(40)).length).toBeLessThanOrEqual(81);
+  });
+
+  it("does not repeat the title in the text, and loses nothing", () => {
+    expect(noteBody("VPN", "# VPN\nmatn")).toBe("matn");
+    expect(noteBody("Boshqa", "# VPN\nmatn")).toBe("# VPN\nmatn");
+    for (const body of ["```bash\ndf -h\n```", "- [ ] bir\n- [ ] ikki", "so'z ".repeat(40), "| a | b |\n|---|---|"]) expect(noteBody(noteTitle(body), body)).toBe(body);
+    expect(noteTitle("```bash\ndf -h\n```")).toBe("df -h");
   });
 
   it("ticks the step that was clicked, not one inside code", () => {

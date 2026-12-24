@@ -11,16 +11,16 @@ import { clientIpFrom } from "@/lib/request-ip";
 import type { SectionKey } from "@/lib/sections";
 import { sectionsFor } from "@/lib/settings";
 
-export const SESSION_COOKIE = "opsdeck_session";
+export const SESSION_COOKIE = "opscraft_session";
 const SESSION_TTL_DAYS = 14;
 
 /**
- * Cookies are `Secure` in production. Set OPSDECK_INSECURE_COOKIES=true only for
+ * Cookies are `Secure` in production. Set OPSCRAFT_INSECURE_COOKIES=true only for
  * plain-HTTP internal deployments (e.g. behind a TLS-terminating proxy that you
  * trust, or an air-gapped network) — browsers refuse Secure cookies over http.
  */
 function cookieSecure() {
-  if (process.env.OPSDECK_INSECURE_COOKIES === "true") return false;
+  if (process.env.OPSCRAFT_INSECURE_COOKIES === "true") return false;
   return process.env.NODE_ENV === "production";
 }
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };

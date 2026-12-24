@@ -7,7 +7,7 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL is required");
 }
 
-const globalForDb = globalThis as typeof globalThis & { __opsdeckPool?: Pool };
+const globalForDb = globalThis as typeof globalThis & { __opscraftPool?: Pool };
 
 function createPool() {
   const max = Number.parseInt(process.env.DB_POOL_MAX ?? "", 10);
@@ -26,6 +26,6 @@ function createPool() {
   return created;
 }
 
-export const pool = (globalForDb.__opsdeckPool ??= createPool());
+export const pool = (globalForDb.__opscraftPool ??= createPool());
 
 export const db = drizzle(pool);

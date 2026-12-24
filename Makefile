@@ -1,4 +1,4 @@
-# OpsDeckBook — common operations
+# OpsCraft — common operations
 #
 # Self-hosted, Dockerized. `make help` lists everything.
 
@@ -88,8 +88,8 @@ backup: ## Dump the database into ./backups now
 	$(BACKUP_ONCE)
 
 .PHONY: restore
-restore: ## REPLACE the data with a dump: make restore FILE=backups/opsdeckbook-x.sql.gz
-	@test -f "$(FILE)" || { echo "usage: make restore FILE=backups/opsdeckbook-<time>.sql.gz"; exit 2; }
+restore: ## REPLACE the data with a dump: make restore FILE=backups/opscraft-x.sql.gz
+	@test -f "$(FILE)" || { echo "usage: make restore FILE=backups/opscraft-<time>.sql.gz"; exit 2; }
 	@gzip -t "$(FILE)"
 	$(COMPOSE) stop app
 	gunzip -c "$(FILE)" | $(COMPOSE) exec -T db sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -q -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'

@@ -47,9 +47,14 @@ function inline(raw: string) {
   return text;
 }
 
+/** One step of a run: it stands inside a button, so links are reduced to their text. */
+export function stepHtml(text: string): string {
+  return inline(text.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1"));
+}
+
 /** The first words of a note stand in for the title nobody typed. */
 export function noteTitle(body: string): string {
-  const line = body.split("\n").find((candidate) => candidate.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/[#>*`\-[\]\s]/g, "") !== "") ?? "";
+  const line = body.split("\n").find((candidate) => !/^\s*```/.test(candidate) && candidate.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/[#>*`\-[\]\s]/g, "") !== "") ?? "";
   const text = line
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -58,6 +63,14 @@ export function noteTitle(body: string): string {
     .replace(/[*`~]/g, "")
     .trim();
   return text.length > 80 ? `${text.slice(0, 80).replace(/\s+\S*$/, "")}…` : text;
+}
+
+/** The text under a title: a first line that became the title would stand there twice. */
+export function noteBody(title: string, body: string): string {
+  const first = /^\s*(\S.*)\n?/.exec(body);
+  // A shortened title, a list, a table, code or a picture still says something the title does not.
+  if (!first || title.endsWith("…") || title !== noteTitle(first[1]!) || /^(?:```|\||>|[-*+]\s|\d+[.)]\s)|\]\(/.test(first[1]!)) return body;
+  return body.slice(first[0].length);
 }
 
 /** Ticks or unticks the n-th `- [ ]` item, counted the way `renderMarkdown` numbers them. */
@@ -105,9 +118,9 @@ export function renderMarkdown(source: string, labels?: CalloutLabels, options: 
   let index = 0;
   let headings = 0;
 
-  const flushList = (ordered: boolean, items: string[]) => {
+  const flushList = (ordered: boolean, items: string[], start: number, depth: number) => {
     const tag = ordered ? "ol" : "ul";
-    out.push(`<${tag}>`);
+    out.push(`<${tag}${ordered && start !== 1 ? ` start="${start}"` : ""}${depth ? ` style="margin-left:${depth * 1.35}rem"` : ""}>`);
     for (const item of items) out.push(`<li>${item}</li>`);
     out.push(`</${tag}>`);
   };
@@ -116,11 +129,12 @@ export function renderMarkdown(source: string, labels?: CalloutLabels, options: 
     const line = lines[index];
 
     if (/^\s*```/.test(line)) {
+      const indent = new RegExp(`^\\s{0,${/^\s*/.exec(line)![0].length}}`);
       const lang = line.trim().replace(/^```/, "").slice(0, 20) || "shell";
       const buffer: string[] = [];
       index += 1;
       while (index < lines.length && !/^\s*```/.test(lines[index])) {
-        buffer.push(lines[index]);
+        buffer.push(lines[index].replace(indent, ""));
         index += 1;
       }
       index += 1;
@@ -184,9 +198,9 @@ export function renderMarkdown(source: string, labels?: CalloutLabels, options: 
         index += 1;
       }
       out.push(
-        `<table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>${body
+        `<div class="md-table"><table><thead><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>${body
           .map((row) => `<tr>${row.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`)
-          .join("")}</tbody></table>`,
+          .join("")}</tbody></table></div>`,
       );
       continue;
     }
@@ -195,13 +209,16 @@ export function renderMarkdown(source: string, labels?: CalloutLabels, options: 
     const ordered = /^(\s*)\d+[.)]\s+(.*)$/.exec(line);
     if (bullet || ordered) {
       const isOrdered = Boolean(ordered);
+      // Every level is a list of its own, so a numbered one goes on where it was interrupted.
+      const depthOf = (space: string) => Math.min(Math.round(space.replace(/\t/g, "   ").length / 3), 4);
+      const depth = depthOf((bullet ?? ordered)![1]);
       const items: string[] = [];
       while (index < lines.length) {
         const current = lines[index];
         const m = isOrdered
           ? /^(\s*)\d+[.)]\s+(.*)$/.exec(current)
           : /^(\s*)[-*+]\s+(.*)$/.exec(current);
-        if (!m) break;
+        if (!m || depthOf(m[1]) !== depth) break;
         const task = /^\[( |x|X)\]\s+(.*)$/.exec(m[2]);
         if (task) {
           const done = task[1].toLowerCase() === "x";
@@ -215,7 +232,7 @@ export function renderMarkdown(source: string, labels?: CalloutLabels, options: 
         }
         index += 1;
       }
-      flushList(isOrdered, items);
+      flushList(isOrdered, items, Number.parseInt(line.trim(), 10), depth);
       continue;
     }
 
@@ -249,7 +266,7 @@ export function parseRunSteps(source: string) {
       continue;
     }
     if (inFence) continue;
-    const match = /^\s*[-*+]\s+\[( |x|X)\]\s+(.+)$/.exec(line);
+    const match = /^\s*(?:[-*+]|\d+[.)])\s+\[( |x|X)\]\s+(.+)$/.exec(line);
     if (match) {
       steps.push({
         text: match[2].trim(),

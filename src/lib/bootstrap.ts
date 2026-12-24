@@ -18,8 +18,8 @@ let bootstrapPromise: Promise<{ seeded: boolean; reason?: string }> | null = nul
  *
  * Only two things happen automatically on an empty database:
  *  1. the RBAC matrix (roles, permissions, grants) is made available, and
- *  2. one workspace administrator is created from OPSDECK_ADMIN_EMAIL /
- *     OPSDECK_ADMIN_PASSWORD so the console can be reached at all.
+ *  2. one workspace administrator is created from OPSCRAFT_ADMIN_EMAIL /
+ *     OPSCRAFT_ADMIN_PASSWORD so the console can be reached at all.
  *
  * No sample services, runbooks, incidents or extra users are ever created —
  * production starts empty and every record comes from your team.
@@ -32,8 +32,8 @@ async function runBootstrap() {
   const count = Number((existing.rows as { count: number }[])[0]?.count ?? 0);
   if (count > 0) return { seeded: false, reason: "already-initialised" };
 
-  const adminEmail = (process.env.OPSDECK_ADMIN_EMAIL ?? "admin@opsdeckbook.io").toLowerCase();
-  const configured = process.env.OPSDECK_ADMIN_PASSWORD;
+  const adminEmail = (process.env.OPSCRAFT_ADMIN_EMAIL ?? "admin@opscraft.local").toLowerCase();
+  const configured = process.env.OPSCRAFT_ADMIN_PASSWORD;
   // A well-known default would be an open door, so without one a random
   // password is made up and printed here, once.
   const adminPassword = configured || `${randomBytes(9).toString("base64url")}aA1`;
@@ -57,8 +57,8 @@ async function runBootstrap() {
 
   // Another container may have won the race; its password is the one that counts.
   if (created.length > 0) {
-    if (!configured) log.warn(`OPSDECK_ADMIN_PASSWORD is not set. First sign-in: ${adminEmail} / ${adminPassword}`);
-    else if (issues.length) log.warn("OPSDECK_ADMIN_PASSWORD is weak and has to be changed at the first sign-in", { missing: issues });
+    if (!configured) log.warn(`OPSCRAFT_ADMIN_PASSWORD is not set. First sign-in: ${adminEmail} / ${adminPassword}`);
+    else if (issues.length) log.warn("OPSCRAFT_ADMIN_PASSWORD is weak and has to be changed at the first sign-in", { missing: issues });
   }
 
   return { seeded: false, reason: "admin-created" };

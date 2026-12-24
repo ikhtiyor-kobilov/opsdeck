@@ -15,20 +15,20 @@ import { getIncident, listIncidentOptions, listRunbookOptions, listServiceOption
 import { canWrite, hasPermission } from "@/lib/rbac";
 import { localizeRecord } from "@/lib/record-texts";
 import { sectionsFor } from "@/lib/settings";
-import { ALERT_STATUS, INCIDENT_STATUS, SEVERITY, cn } from "@/lib/utils";
+import { ALERT_STATUS, INCIDENT_STATUS, SEVERITY, cn, isId } from "@/lib/utils";
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await requireSection("incidents");
   const id = Number((await params).id);
-  const data = Number.isInteger(id) ? await getIncident(id) : null;
+  const data = isId(id) ? await getIncident(id) : null;
   return { title: data ? `${data.incident.ref} ${data.incident.title}` : undefined };
 }
 
 export default async function IncidentPage({ params }: Props) {
   const id = Number((await params).id);
-  if (!Number.isInteger(id)) notFound();
+  if (!isId(id)) notFound();
   const [{ t, locale }, user, data] = await Promise.all([getI18n(), requireSection("incidents"), getIncident(id)]);
   if (!data) notFound();
   const open = await sectionsFor(user.role);
@@ -62,7 +62,7 @@ export default async function IncidentPage({ params }: Props) {
                 <Chip className={SEVERITY[incident.severity].className}>{SEVERITY[incident.severity].label}</Chip>
                 <span className="figure text-[14.5px] text-muted">{incident.ref}</span>
               </div>
-              <h1 className="mt-2 text-[clamp(20px,2.3vw,26px)]">{incident.title}</h1>
+              <h1 className="mt-2 text-[clamp(18px,1.8vw,22px)]">{incident.title}</h1>
               {incident.summary ? <p className="mt-2 max-w-[72ch] whitespace-pre-line text-[15px] text-muted">{incident.summary}</p> : null}
             </div>
             <div className="flex items-start gap-4 max-sm:w-full max-sm:justify-between">

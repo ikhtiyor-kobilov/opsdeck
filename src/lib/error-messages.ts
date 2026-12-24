@@ -39,6 +39,8 @@ const EXACT: Record<string, Pair> = {
   "Change the temporary password first": ["Avval vaqtinchalik parolni almashtiring", "Сначала смените временный пароль"],
   "The new password has to differ from the current one": ["Yangi parol joriysidan farq qilishi kerak", "Новый пароль должен отличаться от текущего"],
   "Only an administrator can manage administrators": ["Administratorlarni faqat administrator boshqara oladi", "Управлять администраторами может только администратор"],
+  "This run is already finished": ["Bu bajarish allaqachon yakunlangan. Sahifani yangilang.", "Это выполнение уже завершено. Обновите страницу."],
+  "Invalid value in the request": ["So'rovda noto'g'ri qiymat bor", "В запросе недопустимое значение"],
   "Step out of range": ["Runbook qadamlari o'zgargan. Sahifani yangilang.", "Шаги ранбука изменились. Обновите страницу."],
   "Payload too large": ["So'rov hajmi juda katta", "Слишком большой запрос"],
   "File is empty": ["Fayl bo'sh", "Файл пуст"],

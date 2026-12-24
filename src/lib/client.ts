@@ -51,3 +51,24 @@ export async function pictureSize(file: File): Promise<string> {
     return "";
   }
 }
+
+/** Browsers offer the clipboard API over HTTPS only; a console opened by address over plain HTTP needs the old way. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const box = document.createElement("textarea");
+    const focused = document.activeElement as HTMLElement | null;
+    box.value = text;
+    box.readOnly = true;
+    box.style.cssText = "position:fixed;top:0;opacity:0";
+    // Outside an open modal dialog nothing can be selected.
+    (document.querySelector("dialog[open]") ?? document.body).append(box);
+    box.select();
+    const copied = document.execCommand("copy");
+    box.remove();
+    focused?.focus();
+    return copied;
+  }
+}

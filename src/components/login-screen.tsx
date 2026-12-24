@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { AuroraScene } from "@/components/aurora-scene";
 import { ErrorNote, Field } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
@@ -16,6 +16,7 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
   const [form, setForm] = useState({ email: "", password: "", code: "" });
   const [challenge, setChallenge] = useState<string | null>(null);
   const [recovery, setRecovery] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "pending" | "error" | "ok">("idle");
   const pending = state === "pending" || state === "ok";
@@ -37,6 +38,13 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
       setState("idle");
       return;
     }
+    // A browser drops a Secure cookie that came over plain HTTP, and the sign-in page would just come back without a word.
+    const session = await api<{ authenticated: boolean }>("/api/auth/session");
+    if (session.ok && !session.data.authenticated) {
+      setError(t("login.cookieBlocked"));
+      setState("error");
+      return;
+    }
     // A full load, not a client transition: everything cached belongs to the signed-out page.
     setState("ok");
     setTimeout(() => window.location.assign(result.data.start ?? "/"), 350);
@@ -47,7 +55,7 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
       <main className="flex flex-col justify-between gap-10 px-6 py-7 sm:px-12 lg:border-r lg:border-line lg:py-9">
         <Brand size={30} name={workspaceName} />
         <form onSubmit={submit} className="w-full max-w-[360px] space-y-4 max-lg:mx-auto">
-          <h1 className="mb-6 text-[24px]">{t(challenge ? "login.secondStep" : "login.title")}</h1>
+          <h1 className="mb-6 text-[21px]">{t(challenge ? "login.secondStep" : "login.title")}</h1>
           {challenge ? (
             <>
               <Field key="code" label={t(recovery ? "login.recoveryCode" : "login.code")} hint={t(recovery ? "login.recoveryHint" : "login.codeHint")}>
@@ -60,7 +68,12 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
                 <input required autoFocus type="email" autoComplete="username" className="input" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
               </Field>
               <Field key="password" label={t("login.password")}>
-                <input required type="password" autoComplete="current-password" className="input" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                <span className="relative block">
+                  <input required type={visible ? "text" : "password"} autoComplete="current-password" className="input pr-12" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                  <button type="button" aria-pressed={visible} aria-label={t("login.showPassword")} title={t("login.showPassword")} onClick={() => setVisible(!visible)} className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-control text-muted hover:text-ink">
+                    {visible ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </span>
               </Field>
             </>
           )}
@@ -107,7 +120,7 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
       <aside className="login-sky">
         <AuroraScene variant="login" effects={effects} />
         <div className="absolute bottom-0 left-0 max-w-[620px] space-y-3 p-12 max-lg:hidden xl:p-16">
-          <p className="text-balance text-[clamp(24px,2.1vw,32px)] font-medium leading-[1.25] tracking-[-0.022em]">{t("login.hero")}</p>
+          <p className="text-balance font-display text-[clamp(20px,1.8vw,27px)] font-medium leading-[1.35] tracking-[-0.03em]">{t("login.hero")}</p>
           <p className="text-[15px] text-muted">{t("login.heroHint")}</p>
         </div>
       </aside>

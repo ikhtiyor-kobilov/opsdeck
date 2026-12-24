@@ -104,7 +104,7 @@ function Sidebar({ compact, name, onNavigate, actions }: { compact?: boolean; na
                         <span
                           className={cn(
                             "figure min-w-5 rounded-tag px-1.5 text-center text-[12px] leading-5",
-                            compact && "absolute right-0 top-0 min-w-0 px-1.5 text-[11px] leading-4",
+                            compact && "absolute right-0 top-0 min-w-0 px-1 leading-4",
                             item.urgent ? "bg-fire text-white" : "bg-surface-2 text-muted",
                           )}
                         >
@@ -163,6 +163,7 @@ function Notifications() {
   const { pulse } = usePulse();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
   // Reading here is instant; the badge from the pulse follows seconds later.
   const [cleared, setCleared] = useState(0);
   const ref = useDismiss(useCallback(() => setOpen(false), []), open);
@@ -171,10 +172,13 @@ function Notifications() {
   const load = async () => {
     const result = await api<{ items: NotificationRow[] }>("/api/notifications");
     if (result.ok) setItems(result.data.items);
+    setFailed(!result.ok);
   };
   const toggle = () => {
-    if (!open) void load();
-    else setItems(null);
+    if (!open) {
+      setFailed(false);
+      void load();
+    } else setItems(null);
     setOpen(!open);
   };
   const markAll = async () => {
@@ -192,7 +196,7 @@ function Notifications() {
     <div className="relative" ref={ref}>
       <button type="button" onClick={toggle} aria-expanded={open} aria-label={t("nt.title")} className="btn btn-ghost relative px-2.5">
         {unread > 0 ? <BellRing size={ICON} /> : <Bell size={ICON} />}
-        {unread > 0 ? <span className="figure absolute -right-1.5 -top-1.5 min-w-[18px] rounded-tag bg-accent px-1 text-center text-[11px] leading-[17px] text-accent-ink">{unread > 99 ? "99+" : unread}</span> : null}
+        {unread > 0 ? <span className="figure absolute -right-1.5 -top-1.5 min-w-[18px] rounded-tag bg-accent px-1 text-center text-[12px] leading-[17px] text-accent-ink">{unread > 99 ? "99+" : unread}</span> : null}
       </button>
       {open ? (
         <div className="panel panel-solid absolute right-0 z-40 mt-2 w-[min(380px,calc(100vw-24px))] animate-pop overflow-hidden max-sm:fixed max-sm:inset-x-3 max-sm:w-auto">
@@ -203,7 +207,9 @@ function Notifications() {
             </button>
           </div>
           <div className="max-h-[60vh] overflow-y-auto">
-            {items === null ? (
+            {failed ? (
+              <p role="alert" className="px-4 py-7 text-[14px] text-danger">{t("nt.failed")}</p>
+            ) : items === null ? (
               <div className="space-y-2 p-4">
                 {[0, 1, 2].map((row) => (
                   <div key={row} className="skeleton h-11" />
@@ -236,9 +242,9 @@ function Notifications() {
 
 function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: ReactNode; title: string }[]; onChange: (value: T) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-control border border-line-strong p-0.5">
+    <div role="group" aria-label={label} className="flex rounded-control border border-line-strong p-0.5">
       {options.map((option) => (
-        <button key={option.value} type="button" role="radio" aria-checked={option.value === value} aria-label={option.title} title={option.title} onClick={() => onChange(option.value)} className={cn("flex h-8 flex-1 items-center justify-center rounded-tag px-2.5 text-[13px] font-medium transition-colors", option.value === value ? "bg-surface-2 text-ink ring-1 ring-line-strong" : "text-muted hover:text-ink")}>
+        <button key={option.value} type="button" aria-pressed={option.value === value} aria-label={option.title} title={option.title} onClick={() => onChange(option.value)} className={cn("flex h-8 flex-1 items-center justify-center rounded-tag px-2.5 text-[13px] font-medium transition-colors", option.value === value ? "bg-surface-2 text-ink ring-1 ring-line-strong" : "text-muted hover:text-ink")}>
           {option.label}
         </button>
       ))}
@@ -341,6 +347,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: "", hits: [] });
   const [cursor, setCursor] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const text = query.trim();
 
   useEffect(() => {
@@ -368,10 +375,15 @@ function Palette({ onClose }: { onClose: () => void }) {
     .flatMap((section) => section.items)
     .filter((item) => item.label.toLowerCase().includes(text.toLowerCase()))
     .map((item) => ({ key: item.href, href: item.href, title: item.label, hint: null as string | null, kind: "page" }));
+  // Results of the previous words stay visible while the next ones load, but Enter must not open one of them.
   const hits = text.length >= 2 ? found.hits.map((hit, index) => ({ ...hit, key: `${hit.kind}-${index}` })) : [];
   const rows = [...hits, ...pages];
   const searching = text.length >= 2 && found.query !== text;
   const active = Math.min(cursor, Math.max(rows.length - 1, 0));
+
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [active, rows.length]);
 
   const go = (href: string) => {
     onClose();
@@ -404,17 +416,22 @@ function Palette({ onClose }: { onClose: () => void }) {
               setCursor(Math.max(active - 1, 0));
             } else if (event.key === "Enter" && rows[active]) {
               event.preventDefault();
-              go(rows[active].href);
+              if (!searching) go(rows[active].href);
             }
           }}
+          role="combobox"
+          aria-expanded
+          aria-controls="palette-rows"
+          aria-activedescendant={rows[active] ? `palette-${active}` : undefined}
+          aria-label={t("common.search")}
           placeholder={t("cmd.placeholder")}
           className="h-14 w-full bg-transparent text-[16px] outline-none placeholder:text-faint"
         />
       </div>
-      <ul className="max-h-[50vh] overflow-y-auto p-2">
+      <ul ref={list} id="palette-rows" role="listbox" aria-label={t("common.search")} className="max-h-[50vh] overflow-y-auto p-2">
         {rows.map((row, index) => (
-          <li key={row.key}>
-            <button type="button" onMouseMove={() => setCursor(index)} onClick={() => go(row.href)} className={cn("flex w-full items-baseline gap-3 rounded-control px-3 py-2.5 text-left", index === active && "bg-accent text-accent-ink")}>
+          <li key={row.key} id={`palette-${index}`} role="option" aria-selected={index === active}>
+            <button type="button" tabIndex={-1} onMouseMove={() => setCursor(index)} onClick={() => go(row.href)} className={cn("flex w-full items-baseline gap-3 rounded-control px-3 py-2.5 text-left", index === active && "bg-accent text-accent-ink")}>
               <span className={cn("label w-20 shrink-0 truncate", index === active && "text-accent-ink")}>{t(`cmd.kind.${row.kind}`)}</span>
               <span className="min-w-0 flex-1 truncate text-[14px]">{row.title}</span>
               {row.hint ? <span className={cn("figure shrink-0 text-[12.5px]", index !== active && "text-muted")}>{row.hint}</span> : null}
@@ -435,6 +452,24 @@ function Palette({ onClose }: { onClose: () => void }) {
 }
 
 /* ----------------------------------------------------------------- shell */
+
+/** The navigation of a phone. A real modal: Escape closes it and focus stays inside. */
+function Drawer({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+    // A phone turned sideways may get the full sidebar, and the drawer would stay over it.
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const close = () => dialog.current?.close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-label={label} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none animate-fade-in bg-transparent p-0 open:flex">
+      {children}
+    </dialog>
+  );
+}
 
 type ShellProps = {
   user: SessionUser;
@@ -505,8 +540,8 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
       </aside>
 
       {menuOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="w-[276px] animate-fade-in border-r border-line bg-canvas-2">
+        <Drawer label={t("common.menu")} onClose={() => setMenu(null)}>
+          <div className="h-full w-[276px] border-r border-line bg-canvas-2">
             <Sidebar
               name={workspaceName}
               onNavigate={() => setMenu(null)}
@@ -519,10 +554,10 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
               }
             />
           </div>
-          <button type="button" className="scrim flex flex-1 items-start p-3 text-white" onClick={() => setMenu(null)} aria-label={t("common.close")}>
+          <button type="button" className="flex flex-1 items-start p-3 text-white" onClick={() => setMenu(null)} aria-label={t("common.close")}>
             <X size={24} />
           </button>
-        </div>
+        </Drawer>
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col">

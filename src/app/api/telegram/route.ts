@@ -100,7 +100,7 @@ export const POST = withPermission("integrations:manage", async ({ user, request
   // test delivery to the default chat
   const result = await sendTelegramMessage(
     appSettings.telegram.defaultChatId,
-    "<b>OpsDeckBook</b>\nTest: Telegram ✓",
+    "<b>OpsCraft</b>\nTest: Telegram ✓",
   );
   await logActivity({
     actorId: user.id,

@@ -69,11 +69,11 @@ function readStored(stored: unknown): AppSettings {
 }
 
 const globalForSettings = globalThis as typeof globalThis & {
-  __opsdeckSettings?: { value: AppSettings; at: number };
+  __opscraftSettings?: { value: AppSettings; at: number };
 };
 
 export async function getSettings(force = false): Promise<AppSettings> {
-  const cached = globalForSettings.__opsdeckSettings;
+  const cached = globalForSettings.__opscraftSettings;
   if (!force && cached && Date.now() - cached.at < 5_000) return cached.value;
 
   let value: AppSettings = DEFAULT_APP_SETTINGS;
@@ -88,7 +88,7 @@ export async function getSettings(force = false): Promise<AppSettings> {
 
   // The environment can close the status page for good; the console cannot reopen it.
   if (process.env.STATUS_PAGE_PUBLIC === "false") value = { ...value, statusPagePublic: false };
-  globalForSettings.__opsdeckSettings = { value, at: Date.now() };
+  globalForSettings.__opscraftSettings = { value, at: Date.now() };
   return value;
 }
 
@@ -120,7 +120,7 @@ export async function updateSettings(patch: SettingsPatch): Promise<AppSettings>
     return merged;
   });
 
-  globalForSettings.__opsdeckSettings = undefined;
+  globalForSettings.__opscraftSettings = undefined;
   return getSettings(true);
 }
 

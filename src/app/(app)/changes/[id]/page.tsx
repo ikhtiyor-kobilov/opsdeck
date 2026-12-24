@@ -14,13 +14,13 @@ import { getChange, listMemberOptions } from "@/lib/ops/queries";
 import { listServiceOptions } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
 import { sectionsFor } from "@/lib/settings";
-import { ALERT_SEVERITY, CHANGE_STATUS, RISK, cn } from "@/lib/utils";
+import { ALERT_SEVERITY, CHANGE_STATUS, RISK, cn, isId } from "@/lib/utils";
 
 type Props = { params: Promise<{ id: string }> };
 
 const load = async (params: Props["params"]) => {
   const id = Number((await params).id);
-  return Number.isInteger(id) && id > 0 ? getChange(id) : null;
+  return isId(id) ? getChange(id) : null;
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

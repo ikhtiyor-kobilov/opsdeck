@@ -5,6 +5,9 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+/** Fits the integer keys of the database; anything larger would be an SQL error, not "not found". */
+export const isId = (value: number) => Number.isInteger(value) && value > 0 && value <= 2_147_483_647;
+
 const CYRILLIC: Record<string, string> = Object.fromEntries(
   "а:a б:b в:v г:g д:d е:e ё:yo ж:j з:z и:i й:y к:k л:l м:m н:n о:o п:p р:r с:s т:t у:u ф:f х:x ц:ts ч:ch ш:sh щ:sch ъ: ы:i ь: э:e ю:yu я:ya ў:o қ:q ғ:g ҳ:h"
     .split(" ")

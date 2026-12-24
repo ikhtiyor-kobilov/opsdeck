@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
-import "@fontsource-variable/geist";
-import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/jetbrains-mono";
+import "@fontsource-variable/onest";
+import "@fontsource-variable/unbounded";
 import "./globals.css";
 import { resolveLocale } from "@/lib/i18n";
 import { DENSITIES, EFFECTS } from "@/lib/preferences";
@@ -11,12 +12,12 @@ import { DENSITY_COOKIE, EFFECTS_COOKIE, THEME_SCRIPT } from "@/lib/theme";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { workspaceName } = await getSettings();
-  const name = workspaceName || "OpsDeckBook";
+  const name = workspaceName || "OpsCraft";
   return {
     metadataBase: new URL(process.env.APP_URL ?? "http://localhost:3000"),
     title: { default: name, template: `%s | ${name}` },
     description: "Tasks, notes, runbooks and documentation for DevOps, SRE and system administrators.",
-    applicationName: "OpsDeckBook",
+    applicationName: "OpsCraft",
     icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
     manifest: "/manifest.webmanifest",
     robots: { index: false, follow: false },

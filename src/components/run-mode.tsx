@@ -9,6 +9,7 @@ import { Time } from "@/components/time";
 import { Panel, PanelHeader } from "@/components/ui";
 import type { RunStep } from "@/db/schema";
 import { api } from "@/lib/client";
+import { stepHtml } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
 type RunState = { id: number; status: "running" | "completed" | "aborted"; steps: RunStep[]; startedAt: string | Date; startedByName?: string | null };
@@ -68,8 +69,13 @@ export function RunChecklist({ run, title, editable }: { run: RunState; title?: 
               <span className={cn("mt-px flex size-[22px] shrink-0 items-center justify-center rounded-tag border-2", step.done ? "border-safe bg-safe text-white" : "border-line-strong")}>
                 {busy === index ? <Loader2 size={14} className="animate-spin" /> : step.done ? <Check size={15} strokeWidth={3} /> : null}
               </span>
-              <span className={cn("flex-1 text-[15px]", step.done && "text-muted")}>{step.text}</span>
-              {step.doneAt ? <Time value={step.doneAt} style="time" className="figure text-[13px] text-muted" /> : null}
+              <span className={cn("md-step min-w-0 flex-1 text-[15px]", step.done && "text-muted")} dangerouslySetInnerHTML={{ __html: stepHtml(step.text) }} />
+              {step.doneAt ? (
+                <span className="flex shrink-0 flex-col items-end text-[13px] text-muted">
+                  <Time value={step.doneAt} style="time" className="figure" />
+                  {step.doneBy ? <span className="max-w-[14ch] truncate">{step.doneBy}</span> : null}
+                </span>
+              ) : null}
             </button>
           </li>
         ))}

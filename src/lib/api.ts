@@ -6,6 +6,7 @@ import { hasPermission } from "@/lib/rbac";
 import { isSameOrigin } from "@/lib/security";
 import { sectionOfApi } from "@/lib/sections";
 import { sectionsFor } from "@/lib/settings";
+import { isId } from "@/lib/utils";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 const log = createLogger("api");
@@ -82,7 +83,7 @@ export function withPermission(permission: string, handler: Handler) {
 export function idParam(params: Record<string, string | string[]>, key = "id"): number {
   const raw = params[key];
   const value = Number(Array.isArray(raw) ? raw[0] : raw);
-  if (!Number.isInteger(value) || value <= 0) throw new HttpError(`Invalid ${key}`, 400);
+  if (!isId(value)) throw new HttpError(`Invalid ${key}`, 400);
   return value;
 }
 
@@ -173,6 +174,8 @@ function databaseConflict(error: unknown) {
     .map((e) => (e as { code?: unknown } | null | undefined)?.code)
     .find((value): value is string => typeof value === "string");
   if (code === "23505") return apiError("An entry with this name or code already exists", 409);
+  // A number too large for its column, not a number at all, a zero byte in a text.
+  if (code === "22003" || code === "22P02" || code === "22021") return apiError("Invalid value in the request", 400);
   if (code === "23503") return apiError("A linked record no longer exists. Reload and try again.", 422);
   return null;
 }

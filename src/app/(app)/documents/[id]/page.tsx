@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Lock, Pencil } from "lucide-react";
+import { Lock, Pencil } from "lucide-react";
+import { BackLink } from "@/components/back-link";
 import { CodeCopy } from "@/components/code-copy";
 import { ActionButton } from "@/components/form";
 import { PrintButton } from "@/components/print-button";
@@ -29,9 +30,7 @@ export default async function DocumentPage({ params, searchParams }: { params: P
 
   return (
     <div className="space-y-4">
-      <Link href="/documents" className="no-print inline-flex items-center gap-2 text-[14px] text-muted hover:text-ink">
-        <ArrowLeft size={15} /> {t("nav.documents")}
-      </Link>
+      <BackLink href="/documents">{t("nav.documents")}</BackLink>
       <PageHeader
         title={shown.title}
         description={

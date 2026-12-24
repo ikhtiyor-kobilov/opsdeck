@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
  * Content-Security-Policy tuned for a Next.js App Router deployment without a
  * nonce-injecting middleware: styles and bootstrap scripts must be allowed
  * inline, everything else is locked to same-origin. No external origins are
- * used anywhere in OpsDeckBook (fonts are self-hosted via fontsource).
+ * used anywhere in OpsCraft (fonts are self-hosted via fontsource).
  */
 const servedOverHttps = (process.env.APP_URL ?? "").startsWith("https://");
 

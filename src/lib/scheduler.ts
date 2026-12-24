@@ -36,14 +36,14 @@ const SWEEP_INTERVAL_MS = 20_000;
 const POLL_INTERVAL_MS = 2_500;
 
 const globalForScheduler = globalThis as typeof globalThis & {
-  __opsdeckSchedulerTimer?: ReturnType<typeof setInterval>;
-  __opsdeckTelegramPollTimer?: ReturnType<typeof setInterval>;
-  __opsdeckTelegramBackoff?: { token: string; failures: number; until: number };
-  __opsdeckTelegramOffset?: { token: string; next: number };
-  __opsdeckTelegramPolling?: boolean;
-  __opsdeckSweepRunning?: boolean;
-  __opsdeckLastSweepAt?: number;
-  __opsdeckRetentionTimer?: ReturnType<typeof setInterval>;
+  __opscraftSchedulerTimer?: ReturnType<typeof setInterval>;
+  __opscraftTelegramPollTimer?: ReturnType<typeof setInterval>;
+  __opscraftTelegramBackoff?: { token: string; failures: number; until: number };
+  __opscraftTelegramOffset?: { token: string; next: number };
+  __opscraftTelegramPolling?: boolean;
+  __opscraftSweepRunning?: boolean;
+  __opscraftLastSweepAt?: number;
+  __opscraftRetentionTimer?: ReturnType<typeof setInterval>;
 };
 
 /**
@@ -52,8 +52,8 @@ const globalForScheduler = globalThis as typeof globalThis & {
  * external schedulers. All claims are idempotent.
  */
 export async function sweepReminders() {
-  if (globalForScheduler.__opsdeckSweepRunning) return { claimed: 0 };
-  globalForScheduler.__opsdeckSweepRunning = true;
+  if (globalForScheduler.__opscraftSweepRunning) return { claimed: 0 };
+  globalForScheduler.__opscraftSweepRunning = true;
 
   try {
     const now = new Date();
@@ -127,8 +127,8 @@ export async function sweepReminders() {
     log.error("reminder sweep failed", { err: serializeError(error) });
     return { claimed: 0 };
   } finally {
-    globalForScheduler.__opsdeckSweepRunning = false;
-    globalForScheduler.__opsdeckLastSweepAt = Date.now();
+    globalForScheduler.__opscraftSweepRunning = false;
+    globalForScheduler.__opscraftLastSweepAt = Date.now();
   }
 }
 
@@ -203,12 +203,12 @@ async function sweepSlaEscalations() {
 async function pollTelegram() {
   // A slow call outlives the poll interval, and two overlapping getUpdates
   // calls would process the same commands twice.
-  if (globalForScheduler.__opsdeckTelegramPolling) return;
-  globalForScheduler.__opsdeckTelegramPolling = true;
+  if (globalForScheduler.__opscraftTelegramPolling) return;
+  globalForScheduler.__opscraftTelegramPolling = true;
   try {
     await pollTelegramOnce();
   } finally {
-    globalForScheduler.__opsdeckTelegramPolling = false;
+    globalForScheduler.__opscraftTelegramPolling = false;
   }
 }
 
@@ -219,26 +219,26 @@ async function pollTelegramOnce() {
 
   // A revoked token or an outage must not fill the log or hammer the API. A new
   // token is tried at once.
-  const last = globalForScheduler.__opsdeckTelegramBackoff;
+  const last = globalForScheduler.__opscraftTelegramBackoff;
   const backoff = last?.token === token ? last : undefined;
   if (backoff && Date.now() < backoff.until) return;
 
   // Every bot counts its updates from its own number: another bot's offset would drop messages.
-  const position = globalForScheduler.__opsdeckTelegramOffset;
+  const position = globalForScheduler.__opscraftTelegramOffset;
   const offset = position?.token === token ? position.next : 0;
   const result = await pollTelegramUpdates(offset, token);
   if (!result.ok) {
     const failures = (backoff?.failures ?? 0) + 1;
-    globalForScheduler.__opsdeckTelegramBackoff = { token, failures, until: Date.now() + Math.min(POLL_INTERVAL_MS * 2 ** failures, 5 * 60_000) };
+    globalForScheduler.__opscraftTelegramBackoff = { token, failures, until: Date.now() + Math.min(POLL_INTERVAL_MS * 2 ** failures, 5 * 60_000) };
     if (failures === 1) log.warn("telegram poll failed, retrying at growing intervals", { error: result.error });
     return;
   }
   if (backoff) log.info("telegram poll works again", { failures: backoff.failures });
-  globalForScheduler.__opsdeckTelegramBackoff = undefined;
+  globalForScheduler.__opscraftTelegramBackoff = undefined;
 
   const updates = (result.data ?? []) as TelegramUpdate[];
   for (const update of updates) {
-    globalForScheduler.__opsdeckTelegramOffset = { token, next: update.update_id + 1 };
+    globalForScheduler.__opscraftTelegramOffset = { token, next: update.update_id + 1 };
     await handleTelegramUpdate(update).catch((error) => {
       log.error("telegram update failed", { err: serializeError(error) });
     });
@@ -265,7 +265,7 @@ async function sweepRetention() {
 }
 
 export function startScheduler() {
-  if (globalForScheduler.__opsdeckSchedulerTimer) return;
+  if (globalForScheduler.__opscraftSchedulerTimer) return;
 
   // Every replica ticks, only the advisory-lock holder works (src/lib/leader.ts).
   const sweepTimer = setInterval(() => {
@@ -278,7 +278,7 @@ export function startScheduler() {
     });
   }, SWEEP_INTERVAL_MS);
   if (typeof sweepTimer.unref === "function") sweepTimer.unref();
-  globalForScheduler.__opsdeckSchedulerTimer = sweepTimer;
+  globalForScheduler.__opscraftSchedulerTimer = sweepTimer;
 
   const pollTimer = setInterval(() => {
     background("telegram poll", async () => {
@@ -286,7 +286,7 @@ export function startScheduler() {
     });
   }, POLL_INTERVAL_MS);
   if (typeof pollTimer.unref === "function") pollTimer.unref();
-  globalForScheduler.__opsdeckTelegramPollTimer = pollTimer;
+  globalForScheduler.__opscraftTelegramPollTimer = pollTimer;
 
   // retention sweep: shortly after boot and then once a day (leader only)
   const retentionTick = () =>
@@ -296,7 +296,7 @@ export function startScheduler() {
   setTimeout(retentionTick, 30_000).unref?.();
   const retentionTimer = setInterval(retentionTick, 24 * 60 * 60 * 1000);
   if (typeof retentionTimer.unref === "function") retentionTimer.unref();
-  globalForScheduler.__opsdeckRetentionTimer = retentionTimer;
+  globalForScheduler.__opscraftRetentionTimer = retentionTimer;
 }
 
 export async function telegramAudienceCount() {

@@ -26,10 +26,10 @@ function QrCode({ value, label }: { value: string; label: string }) {
 }
 
 function download(codes: string[]) {
-  const url = URL.createObjectURL(new Blob([`OpsDeckBook\n${codes.join("\n")}\n`], { type: "text/plain" }));
+  const url = URL.createObjectURL(new Blob([`OpsCraft\n${codes.join("\n")}\n`], { type: "text/plain" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "opsdeckbook-recovery-codes.txt";
+  link.download = "opscraft-recovery-codes.txt";
   link.click();
   URL.revokeObjectURL(url);
 }

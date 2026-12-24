@@ -160,7 +160,7 @@ export function AlertList({ alerts, runbooks, focus, canManage, canIncident, has
                     }}
                   />
                 ) : null}
-                <Chip className={cn(ALERT_SEVERITY[alert.severity], "w-24 justify-center")}>{t(`al.sev.${alert.severity}`)}</Chip>
+                <Chip className={cn(ALERT_SEVERITY[alert.severity], "min-w-24 justify-center")}>{t(`al.sev.${alert.severity}`)}</Chip>
                 <button type="button" onClick={() => setOpen(open === alert.id ? null : alert.id)} aria-expanded={open === alert.id} className="flex min-w-0 flex-1 basis-60 items-center gap-2 text-left">
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-medium sm:truncate">{alert.title}</span>

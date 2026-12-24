@@ -13,11 +13,11 @@ import { cn } from "@/lib/utils";
 type Hook = Omit<Webhook, "secret">;
 
 const VERIFY = `expected = "sha256=" + hmac_sha256(secret, raw_body).hex()
-if not constant_time_equal(expected, headers["x-opsdeck-signature"]):
+if not constant_time_equal(expected, headers["x-opscraft-signature"]):
     reject()
 
-# x-opsdeck-event     incident.created, alert.firing, ...
-# x-opsdeck-delivery  unique id, use it to drop repeated deliveries`;
+# x-opscraft-event     incident.created, alert.firing, ...
+# x-opscraft-delivery  unique id, use it to drop repeated deliveries`;
 
 function HookForm({ hook, events, onDone }: { hook: Hook | null; events: string[]; onDone: () => void }) {
   const { t } = useI18n();

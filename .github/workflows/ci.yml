@@ -52,11 +52,11 @@ jobs:
     timeout-minutes: 20
     needs: lint-test-build
     env:
-      POSTGRES_USER: opsdeck
+      POSTGRES_USER: opscraft
       POSTGRES_PASSWORD: ci-password
-      POSTGRES_DB: opsdeckbook
-      OPSDECK_ADMIN_EMAIL: admin@opsdeckbook.io
-      OPSDECK_ADMIN_PASSWORD: Ci-Password-123
+      POSTGRES_DB: opscraft
+      OPSCRAFT_ADMIN_EMAIL: admin@opscraft.local
+      OPSCRAFT_ADMIN_PASSWORD: Ci-Password-123
       APP_URL: http://localhost:3000
       APP_PORT: 3000
     steps:
@@ -70,12 +70,12 @@ jobs:
           POSTGRES_DB=${POSTGRES_DB}
           APP_URL=${APP_URL}
           APP_PORT=${APP_PORT}
-          OPSDECK_ADMIN_EMAIL=${OPSDECK_ADMIN_EMAIL}
-          OPSDECK_ADMIN_PASSWORD=${OPSDECK_ADMIN_PASSWORD}
+          OPSCRAFT_ADMIN_EMAIL=${OPSCRAFT_ADMIN_EMAIL}
+          OPSCRAFT_ADMIN_PASSWORD=${OPSCRAFT_ADMIN_PASSWORD}
           METRICS_TOKEN=ci-metrics-token
           CRON_TOKEN=ci-cron-token
           STATUS_PAGE_PUBLIC=true
-          OPSDECK_INSECURE_COOKIES=false
+          OPSCRAFT_INSECURE_COOKIES=false
           EOF
 
       - name: Build and start the stack
@@ -95,14 +95,14 @@ jobs:
           exit 1
 
       - name: Run smoke test
-        run: node scripts/smoke.mjs "${APP_URL}" "${OPSDECK_ADMIN_EMAIL}" "${OPSDECK_ADMIN_PASSWORD}" --full
+        run: node scripts/smoke.mjs "${APP_URL}" "${OPSCRAFT_ADMIN_EMAIL}" "${OPSCRAFT_ADMIN_PASSWORD}" --full
 
       - name: Back up, restore, check again
         run: |
           make backup
           make restore FILE="$(ls -t backups/*.sql.gz | head -1)"
           for i in $(seq 1 30); do curl -fsS "${APP_URL}/api/health" && break; sleep 2; done
-          node scripts/smoke.mjs "${APP_URL}" "${OPSDECK_ADMIN_EMAIL}" "${OPSDECK_ADMIN_PASSWORD}"
+          node scripts/smoke.mjs "${APP_URL}" "${OPSCRAFT_ADMIN_EMAIL}" "${OPSCRAFT_ADMIN_PASSWORD}"
 
       - name: Dump logs on failure
         if: failure()

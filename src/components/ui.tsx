@@ -97,14 +97,14 @@ export function Sparkline({ data, width = 96, height = 28, min, max, className }
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="figure rounded-tag border border-line bg-surface-2 px-1.5 text-[11px] leading-5 text-muted">{children}</kbd>;
+  return <kbd className="figure rounded-tag border border-line bg-surface-2 px-1.5 text-[12px] leading-5 text-muted">{children}</kbd>;
 }
 
 export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
       <div className="min-w-0">
-        <h1 className="text-[clamp(20px,2vw,24px)]">{title}</h1>
+        <h1 className="text-[clamp(18px,1.6vw,21px)]">{title}</h1>
         {description ? <p className="mt-1 max-w-[72ch] text-[14px] text-muted">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div> : null}

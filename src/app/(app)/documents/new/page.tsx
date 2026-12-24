@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { BackLink } from "@/components/back-link";
 import { DocumentForm } from "@/components/document-form";
 import { PageHeader } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
@@ -20,9 +19,7 @@ export default async function NewDocumentPage() {
   if (!hasPermission(user.role, "document:write")) redirect("/documents");
   return (
     <div className="space-y-4">
-      <Link href="/documents" className="inline-flex items-center gap-2 text-[14px] text-muted hover:text-ink">
-        <ArrowLeft size={15} /> {t("nav.documents")}
-      </Link>
+      <BackLink href="/documents">{t("nav.documents")}</BackLink>
       <PageHeader title={t("doc.new")} description={t("doc.newHint")} />
       <DocumentForm document={null} folders={await listFolders(user.id)} templates={paperTemplates(locale)} />
     </div>

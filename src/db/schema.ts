@@ -291,7 +291,7 @@ export const runbookRevisions = pgTable(
   (table) => [index("revisions_runbook_idx").on(table.runbookId)],
 );
 
-export type RunStep = { text: string; done: boolean; doneAt: string | null };
+export type RunStep = { text: string; done: boolean; doneAt: string | null; doneBy?: string | null };
 
 export const runs = pgTable(
   "runs",

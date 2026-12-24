@@ -1,10 +1,10 @@
-# OpsDeckBook
+# OpsCraft
 
 A workspace for DevOps, SRE and system administrators: tasks, notes, runbooks, documentation and
 tables you fill in like Excel, with incidents, alerts and changes next to them. Self-hosted, one
 container plus Postgres, no telemetry. The interface is in Uzbek, English and Russian.
 
-![Sign-in page with a moving aurora](docs/screenshots/login.webp)
+![Sign-in page under the aurora](docs/screenshots/login.webp)
 
 [Start it](#start-it) · [Telegram](#telegram) · [Sending alerts](#sending-alerts) ·
 [Production](./DEPLOYMENT.md) · [Licence](#licence)
@@ -65,9 +65,9 @@ or document can be deleted there, but not read.
 You need Git and Docker with Compose v2 (`docker compose version`).
 
 ```bash
-git clone https://github.com/ikhtiyor-kobilov/opsdeck.git
-cd opsdeck
-cp .env.example .env     # set POSTGRES_PASSWORD, OPSDECK_ADMIN_EMAIL, OPSDECK_ADMIN_PASSWORD
+git clone https://github.com/ikhtiyor-kobilov/opsdeck.git opscraft
+cd opscraft
+cp .env.example .env     # set POSTGRES_PASSWORD, OPSCRAFT_ADMIN_EMAIL, OPSCRAFT_ADMIN_PASSWORD
 docker compose up -d --build
 docker compose logs -f app
 ```
@@ -100,7 +100,7 @@ npm run db:migrate
 npm run dev
 ```
 
-If `OPSDECK_ADMIN_PASSWORD` is not set, a random password is printed once in the log.
+If `OPSCRAFT_ADMIN_PASSWORD` is not set, a random password is printed once in the log.
 
 ## Telegram
 
@@ -149,7 +149,7 @@ Approving a change also needs `seen`, the `updatedAt` of the version you read. A
 | `GET /api/export/<name>` | CSV |
 | `POST /api/cron/reminders` | Runs the scheduler once, for hosts that put the process to sleep |
 
-Outgoing webhooks carry `x-opsdeck-signature`; the integrations page shows how to check it.
+Outgoing webhooks carry `x-opscraft-signature`; the integrations page shows how to check it.
 
 ## Settings of the server
 
@@ -158,10 +158,10 @@ All of them are listed with comments in [.env.example](./.env.example). The ones
 | Variable | Default | |
 | --- | --- | --- |
 | `APP_URL` | `http://localhost:3000` | Address people open. Used in links sent to Telegram and webhooks |
-| `OPSDECK_TIMEZONE` | `UTC` | Zone given to new accounts |
+| `OPSCRAFT_TIMEZONE` | `UTC` | Zone given to new accounts |
 | `SESSION_IDLE_MINUTES` | `720` | Sign-out after inactivity |
 | `TRUST_PROXY` | `false` | Set to `true` behind one reverse proxy, otherwise all visitors share one login limit |
-| `OPSDECK_INSECURE_COOKIES` | `false` | `true` only for plain HTTP inside a trusted network |
+| `OPSCRAFT_INSECURE_COOKIES` | `false` | `true` only for plain HTTP inside a trusted network |
 | `STATUS_PAGE_PUBLIC` | `true` | `false` removes the public `/status` page |
 
 ## How it is built
@@ -197,8 +197,9 @@ text is no longer used.
 
 ### Look
 
-Neutral graphite, one accent taken from the green of northern light, Geist and Geist Mono. Colour is
-reserved for state. The light itself is a WebGL scene of about a thousand thin lines on the sign-in
+Neutral graphite and one accent taken from the green of northern light. The mark is a falcon whose three
+feathers are the steps of a runbook. Unbounded for page titles, Onest for text, JetBrains Mono for
+figures and code; all three carry Cyrillic. Colour is reserved for state. The light itself is a WebGL scene of about a thousand thin lines on the sign-in
 page and above the overview; three.js is loaded after the page and only there. It draws a single frame
 under `prefers-reduced-motion`, lowers its resolution or stops on slow machines, and can be calmed or
 switched off for the workspace or for one person. Dark is the default; light and "like the system" are

@@ -1,13 +1,13 @@
-# Running OpsDeckBook in production
+# Running OpsCraft in production
 
 ## 1. Before the first start
 
 - [ ] Copy `.env.example` to `.env` and `chmod 600 .env`.
 - [ ] `POSTGRES_PASSWORD`: `openssl rand -hex 24`. Use letters and digits only, it becomes part of a URL.
-- [ ] `OPSDECK_ADMIN_EMAIL` and a strong `OPSDECK_ADMIN_PASSWORD`. They matter only while the users
+- [ ] `OPSCRAFT_ADMIN_EMAIL` and a strong `OPSCRAFT_ADMIN_PASSWORD`. They matter only while the users
       table is empty.
 - [ ] `APP_URL`: the `https://` address people will open.
-- [ ] `OPSDECK_TIMEZONE`, for example `Asia/Tashkent`.
+- [ ] `OPSCRAFT_TIMEZONE`, for example `Asia/Tashkent`.
 - [ ] `METRICS_TOKEN` and `CRON_TOKEN` if you use those endpoints: `openssl rand -hex 32`.
 
 ## 2. TLS
@@ -21,7 +21,7 @@ internal name without public DNS, put your own certificate into `docker/Caddyfil
 **Your own proxy.** Forward to port 3000, set `X-Forwarded-For`, and set `TRUST_PROXY=true`. Block direct
 access to port 3000, or anyone can forge that header.
 
-**No TLS inside an isolated network.** `OPSDECK_INSECURE_COOKIES=true`. Passwords then cross the network
+**No TLS inside an isolated network.** `OPSCRAFT_INSECURE_COOKIES=true`. Passwords then cross the network
 in the clear.
 
 ## 3. Start
@@ -46,13 +46,13 @@ incident and one cancelled change, which the system keeps on purpose.
 
 ## 4. Backups
 
-The `backup` service writes `./backups/opsdeckbook-<time>.sql.gz` every 24 hours, checks that each dump is
+The `backup` service writes `./backups/opscraft-<time>.sql.gz` every 24 hours, checks that each dump is
 complete, keeps 14 days and turns unhealthy when the newest file is overdue. **Copy that folder to
 another machine.** `BACKUP_S3_BUCKET` works only with an image that contains the `aws` CLI.
 
 ```bash
 make backup                                             # one more, right now
-make restore FILE=backups/opsdeckbook-20260101-020000.sql.gz
+make restore FILE=backups/opscraft-20260101-020000.sql.gz
 ```
 
 `make restore` replaces the current data. It stops the app, restores in a single transaction (all or
@@ -73,6 +73,23 @@ Migrations run when the container starts, each file in its own transaction. If o
 does not start and the database stays at the last good step. There are no down migrations: to go back,
 restore the dump and start the old version.
 
+**From 2.0 (OpsDeckBook) to 2.1 (OpsCraft):** the name changed everywhere, so the containers, the volume
+and the database get new names, and the data is carried over with a dump.
+
+1. Write a dump with the old version still running. Set `U` and `D` to the `POSTGRES_USER` and
+   `POSTGRES_DB` of the old `.env`:
+   `docker compose exec -T db pg_dump -U "$U" -d "$D" --no-owner --no-privileges > before-2.1.sql`
+2. `docker compose stop`, then `git pull`.
+3. In `.env` rename every `OPSDECK_…` to `OPSCRAFT_…` and set `POSTGRES_USER` and `POSTGRES_DB` to
+   `opscraft`. Keep the values. Change `DATABASE_URL` too if you use it.
+4. `docker compose up -d db`, wait until it is healthy, then
+   `docker compose exec -T db psql -v ON_ERROR_STOP=1 -1 -U opscraft -d opscraft < before-2.1.sql`
+5. `docker compose up -d --build`
+
+The old containers and volume (`docker compose -p opsdeckbook ps -a`) stay as the way back; remove them
+once you are sure. Everybody signs in again. Metrics are now called `opscraft_…` and webhook headers
+`X-OpsCraft-…`: update dashboards, alert rules and receivers. Tokens keep working.
+
 **From 1.x to 2.0:**
 
 - Action items become follow-up tasks. The old table is dropped after the copy, so take the backup.
@@ -84,7 +101,7 @@ restore the dump and start the old version.
   `DROP SCHEMA retired CASCADE;`
 - That migration creates a schema, so the database user needs `CREATE` on the database. The user of the
   compose file has it. On a managed Postgres:
-  `GRANT CREATE ON DATABASE opsdeckbook TO opsdeck;`
+  `GRANT CREATE ON DATABASE opscraft TO opscraft;`
 - Escalation steps that named a rota now go to everybody with the role `operator`.
 - `/profile`, `/team`, `/activity` and `/integrations` moved to *My settings* and *Control panel*. The
   old addresses redirect.
@@ -101,7 +118,7 @@ Scrape `/api/metrics` with the bearer token and load `monitoring/prometheus-aler
 
 ```yaml
 scrape_configs:
-  - job_name: opsdeckbook
+  - job_name: opscraft
     metrics_path: /api/metrics
     authorization:
       credentials: <METRICS_TOKEN>
@@ -110,7 +127,7 @@ scrape_configs:
     scheme: https
 ```
 
-Send these alerts somewhere other than OpsDeckBook: it cannot report its own death.
+Send these alerts somewhere other than OpsCraft: it cannot report its own death.
 
 Logs are one JSON object per line on standard output. `LOG_LEVEL=debug` shows more.
 

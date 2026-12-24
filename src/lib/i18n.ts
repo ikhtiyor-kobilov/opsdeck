@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { getCurrentUser } from "@/lib/auth";
 import { DEFAULT_LOCALE, isLocale, translate, type DictKey, type Locale } from "@/lib/dictionaries";
 
-export const LOCALE_COOKIE = "opsdeck_locale";
+export const LOCALE_COOKIE = "opscraft_locale";
 export { DEFAULT_LOCALE, translate };
 export type { Locale, DictKey };
 

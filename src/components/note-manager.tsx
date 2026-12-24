@@ -12,7 +12,7 @@ import { Time } from "@/components/time";
 import type { Document } from "@/db/schema";
 import { api } from "@/lib/client";
 import type { NoteCard as NoteCardData } from "@/lib/knowledge/queries";
-import { calloutLabels, noteTitle, renderMarkdown, toggleTask } from "@/lib/markdown";
+import { calloutLabels, noteBody, noteTitle, renderMarkdown, toggleTask } from "@/lib/markdown";
 import { cn } from "@/lib/utils";
 
 /** Write first, sort later: one box, no fields. */
@@ -40,11 +40,7 @@ export function NoteComposer() {
 
 export function NoteCard({ note, mine }: { note: NoteCardData; mine: boolean }) {
   const { t } = useI18n();
-  const html = useMemo(() => {
-    // A title taken from the first line would stand there twice.
-    const body = note.title === noteTitle(note.body) ? note.body.replace(/^\s*\S.*\n?/, "") : note.body;
-    return renderMarkdown(body.trim() ? body : note.body, calloutLabels(t));
-  }, [note.title, note.body, t]);
+  const html = useMemo(() => renderMarkdown(noteBody(note.title, note.body), calloutLabels(t)), [note.title, note.body, t]);
   return (
     <article className="panel note-card">
       <h2 className="flex items-start gap-2 text-[15.5px]">
@@ -53,7 +49,7 @@ export function NoteCard({ note, mine }: { note: NoteCardData; mine: boolean }) 
         </Link>
         {note.pinned ? <Pin size={15} className="mt-1 shrink-0 text-accent" aria-label={t("note.pinned")} /> : null}
       </h2>
-      <div className="md md-card" dangerouslySetInnerHTML={{ __html: html }} />
+      {html ? <div className="md md-card" dangerouslySetInnerHTML={{ __html: html }} /> : null}
       <p className="mt-auto flex items-center gap-2 pt-1 text-[13px] text-muted">
         {note.visibility === "team" ? <Users size={14} aria-label={t("vis.team")} /> : <Lock size={14} aria-label={t("vis.private")} />}
         <span className="min-w-0 flex-1 truncate">{mine ? note.tags.join(", ") : note.ownerName}</span>
@@ -133,7 +129,7 @@ export function NoteEditor({ note, canEdit, canControl }: { note: Document; canE
     setFlags({ ...flags, ...patch });
     void save(patch).then(() => router.refresh());
   };
-  const html = useMemo(() => (writing ? "" : renderMarkdown(form.body, calloutLabels(t))), [writing, form.body, t]);
+  const html = useMemo(() => (writing ? "" : renderMarkdown(noteBody(form.title, form.body), calloutLabels(t))), [writing, form.title, form.body, t]);
 
   return (
     <div className="space-y-4">
@@ -141,7 +137,7 @@ export function NoteEditor({ note, canEdit, canControl }: { note: Document; canE
         {writing ? (
           <input aria-label={t("note.title")} maxLength={160} placeholder={t("note.titleHint")} className="input flex-1 basis-72 text-[18px] font-semibold" value={form.title} onChange={(event) => edit({ title: event.target.value })} />
         ) : (
-          <h1 className="min-w-0 flex-1 basis-72 text-[clamp(21px,2.4vw,27px)]">{form.title || t("note.untitled")}</h1>
+          <h1 className="min-w-0 flex-1 basis-72 text-[clamp(18px,1.9vw,23px)]">{form.title || t("note.untitled")}</h1>
         )}
         <div className="flex flex-wrap items-center gap-2">
           {canEdit ? (
@@ -172,13 +168,13 @@ export function NoteEditor({ note, canEdit, canControl }: { note: Document; canE
         </div>
       ) : (
         <div
-          className={cn("panel md px-5 py-4 sm:px-7 sm:py-6", canEdit && "md-live")}
+          className={cn("md panel max-w-none px-5 py-4 sm:px-7 sm:py-6 [&>*]:max-w-[78ch]", canEdit && "md-live")}
           onClick={(event) => {
             const item = (event.target as HTMLElement).closest(".md-task");
             if (!item || !canEdit || (event.target as HTMLElement).closest("a")) return;
             edit({ body: toggleTask(latest.current.body, [...event.currentTarget.querySelectorAll(".md-task")].indexOf(item)) });
           }}
-          dangerouslySetInnerHTML={{ __html: html || `<p>${t("md.empty")}</p>` }}
+          dangerouslySetInnerHTML={{ __html: html || (form.body.trim() ? renderMarkdown(form.body, calloutLabels(t)) : `<p>${t("md.empty")}</p>`) }}
         />
       )}
 

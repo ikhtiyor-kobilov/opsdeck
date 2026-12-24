@@ -21,7 +21,7 @@ export function I18nProvider({ locale, timeZone = "UTC", signedIn = true, childr
 
   const setLocale = useCallback(
     (next: Locale) => {
-      document.cookie = `opsdeck_locale=${next}; path=/; max-age=31536000; samesite=lax`;
+      document.cookie = `opscraft_locale=${next}; path=/; max-age=31536000; samesite=lax`;
       document.documentElement.lang = next;
       setCurrent(next);
       // Before sign-in there is no profile to save to; the cookie is enough.

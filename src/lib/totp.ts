@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
- * TOTP (RFC 6238) / HOTP (RFC 4226) — no third-party dependency. OpsDeckBook
+ * TOTP (RFC 6238) / HOTP (RFC 4226) — no third-party dependency. OpsCraft
  * ships zero runtime calls to external services, so this stays hand-rolled
  * rather than pulling in an authenticator library: it's ~80 lines of
  * well-specified HMAC-SHA1 math, not something that benefits from a package.
@@ -106,7 +106,7 @@ export function verifyTotp(secret: string, code: string, driftSteps = 1): boolea
 }
 
 /** `otpauth://` URI for QR-less manual entry or a QR the user generates themselves. */
-export function totpUri(secret: string, email: string, issuer = "OpsDeckBook"): string {
+export function totpUri(secret: string, email: string, issuer = "OpsCraft"): string {
   const label = encodeURIComponent(`${issuer}:${email}`);
   const params = new URLSearchParams({
     secret,

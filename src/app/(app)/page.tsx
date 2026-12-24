@@ -231,7 +231,7 @@ export default async function DeckPage() {
       <section className="deck-hero -mt-5! sm:-mt-7!">
         <AuroraScene variant="hero" effects={user.preferences.effects ?? settings.effects} />
         <div>
-          <h1 className="text-[clamp(21px,2.2vw,26px)]">{t("nav.deck")}</h1>
+          <h1 className="text-[clamp(19px,1.8vw,23px)]">{t("nav.deck")}</h1>
           {watching ? (
             <p className={cn("mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]", troubles.length > 0 ? "text-ink" : "text-muted")}>
               <span className={cn("beacon -mr-1.5", troubles.length > 0 && "bg-fire")} data-live={firing.length > 0} />
@@ -271,7 +271,7 @@ export default async function DeckPage() {
           <ul className="divide-y divide-line">
             {firing.slice(0, 6).map((alert) => (
               <li key={alert.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                <Chip className={cn(ALERT_SEVERITY[alert.severity], "w-24 justify-center")}>{t(`al.sev.${alert.severity}`)}</Chip>
+                <Chip className={cn(ALERT_SEVERITY[alert.severity], "min-w-24 justify-center")}>{t(`al.sev.${alert.severity}`)}</Chip>
                 <div className="min-w-0 flex-1 basis-64">
                   <Link href={`/alerts?focus=${alert.id}`} className="block text-[15px] font-medium hover:underline sm:truncate">
                     {alert.title}

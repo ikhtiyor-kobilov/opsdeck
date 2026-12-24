@@ -80,20 +80,20 @@ const DEFAULT_MATRIX: Record<string, string[]> = {
 type Matrix = Map<string, Set<string>>;
 
 const globalForRbac = globalThis as typeof globalThis & {
-  __opsdeckRbacMatrix?: Matrix;
-  __opsdeckRbacLoadedAt?: number;
+  __opscraftRbacMatrix?: Matrix;
+  __opscraftRbacLoadedAt?: number;
 };
 
 const CACHE_TTL_MS = 30_000;
 
 function invalidateRbacCache() {
-  globalForRbac.__opsdeckRbacMatrix = undefined;
-  globalForRbac.__opsdeckRbacLoadedAt = undefined;
+  globalForRbac.__opscraftRbacMatrix = undefined;
+  globalForRbac.__opscraftRbacLoadedAt = undefined;
 }
 
 async function loadMatrix(force = false): Promise<Matrix> {
-  const fresh = globalForRbac.__opsdeckRbacLoadedAt && Date.now() - globalForRbac.__opsdeckRbacLoadedAt < CACHE_TTL_MS;
-  if (fresh && !force && globalForRbac.__opsdeckRbacMatrix) return globalForRbac.__opsdeckRbacMatrix;
+  const fresh = globalForRbac.__opscraftRbacLoadedAt && Date.now() - globalForRbac.__opscraftRbacLoadedAt < CACHE_TTL_MS;
+  if (fresh && !force && globalForRbac.__opscraftRbacMatrix) return globalForRbac.__opscraftRbacMatrix;
 
   const matrix: Matrix = new Map();
   let loaded = false;
@@ -115,8 +115,8 @@ async function loadMatrix(force = false): Promise<Matrix> {
     if (!matrix.has(role)) matrix.set(role, new Set(loaded ? [] : perms));
   }
 
-  globalForRbac.__opsdeckRbacMatrix = matrix;
-  globalForRbac.__opsdeckRbacLoadedAt = Date.now();
+  globalForRbac.__opscraftRbacMatrix = matrix;
+  globalForRbac.__opscraftRbacLoadedAt = Date.now();
   return matrix;
 }
 
@@ -157,7 +157,7 @@ export async function getMatrix(): Promise<Matrix> {
 /** Synchronous check against the cached matrix (DB-backed once warmed). */
 export function hasPermission(role: string | undefined | null, permission: string): boolean {
   if (!role) return false;
-  const matrix = globalForRbac.__opsdeckRbacMatrix;
+  const matrix = globalForRbac.__opscraftRbacMatrix;
   if (matrix?.has(role)) return matrix.get(role)!.has(permission);
   return (DEFAULT_MATRIX[role] ?? []).includes(permission);
 }

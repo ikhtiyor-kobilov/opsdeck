@@ -1,20 +1,20 @@
-# Prometheus rules for OpsDeckBook itself. See DEPLOYMENT.md for the scrape job.
+# Prometheus rules for OpsCraft itself. See DEPLOYMENT.md for the scrape job.
 #
-# Route these to something other than OpsDeckBook: it cannot report its own death.
+# Route these to something other than OpsCraft: it cannot report its own death.
 groups:
-  - name: opsdeckbook
+  - name: opscraft
     rules:
-      - alert: OpsDeckBookDown
-        expr: up{job="opsdeckbook"} == 0 or absent(up{job="opsdeckbook"})
+      - alert: OpsCraftDown
+        expr: up{job="opscraft"} == 0 or absent(up{job="opscraft"})
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "OpsDeckBook does not answer"
+          summary: "OpsCraft does not answer"
           description: "The app or its database is down. Check `docker compose ps` and the app logs."
 
-      - alert: OpsDeckBookAlertUnattended
-        expr: opsdeck_alert_oldest_unacknowledged_seconds > 900
+      - alert: OpsCraftAlertUnattended
+        expr: opscraft_alert_oldest_unacknowledged_seconds > 900
         for: 1m
         labels:
           severity: critical
@@ -22,16 +22,16 @@ groups:
           summary: "An alert has been waiting for more than 15 minutes"
           description: "Nobody has acknowledged it. Check the escalation policy and whether Telegram is linked."
 
-      - alert: OpsDeckBookSev1OpenTooLong
-        expr: opsdeck_incidents_open_by_severity{severity="sev1"} > 0
+      - alert: OpsCraftSev1OpenTooLong
+        expr: opscraft_incidents_open_by_severity{severity="sev1"} > 0
         for: 30m
         labels:
           severity: critical
         annotations:
           summary: "A SEV1 incident has been open for more than 30 minutes"
 
-      - alert: OpsDeckBookRunbooksStale
-        expr: opsdeck_runbooks_stale > 5
+      - alert: OpsCraftRunbooksStale
+        expr: opscraft_runbooks_stale > 5
         for: 1d
         labels:
           severity: info
@@ -39,19 +39,19 @@ groups:
           summary: "{{ $value }} runbooks have not been reviewed for a long time"
           description: "A runbook nobody has checked is a risk during an incident. Open Runbooks and review them."
 
-      - alert: OpsDeckBookRunForgotten
-        expr: min_over_time(opsdeck_runs_active[12h]) > 0
+      - alert: OpsCraftRunForgotten
+        expr: min_over_time(opscraft_runs_active[12h]) > 0
         labels:
           severity: info
         annotations:
           summary: "A runbook run has been left unfinished for 12 hours"
           description: "Finish or stop it, so the history shows what really happened."
 
-      - alert: OpsDeckBookHighMemory
-        expr: opsdeck_process_memory_heap_bytes > 700e6
+      - alert: OpsCraftHighMemory
+        expr: opscraft_process_memory_heap_bytes > 700e6
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "OpsDeckBook uses more than 700 MB of heap"
+          summary: "OpsCraft uses more than 700 MB of heap"
           description: "The container limit in docker-compose.prod.yml is 1 GB."

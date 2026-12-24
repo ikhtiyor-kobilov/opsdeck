@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   try {
     const token =
-      request.headers.get("authorization")?.replace(/^bearer\s+/i, "").trim() ?? request.headers.get("x-opsdeck-token")?.trim();
+      request.headers.get("authorization")?.replace(/^bearer\s+/i, "").trim() ?? request.headers.get("x-opscraft-token")?.trim();
     if (!token?.startsWith("oda_")) return apiError("Integration token required", 401);
 
     const tokenHash = createHash("sha256").update(token).digest("hex");

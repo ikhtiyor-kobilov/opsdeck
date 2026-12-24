@@ -22,12 +22,18 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
     const run = rows[0];
     if (!run) return null;
 
+    // A finished run is a record of what was done, nobody edits it afterwards.
+    if (run.status !== "running") {
+      if (input.stepIndex !== undefined || input.status !== run.status) throw new HttpError("This run is already finished", 409);
+      return { updated: run, previousStatus: run.status, status: run.status, steps: run.steps };
+    }
+
     let steps = run.steps;
     if (input.stepIndex !== undefined && input.done !== undefined) {
       if (input.stepIndex >= run.steps.length) throw new HttpError("Step out of range", 400);
       steps = run.steps.map((step, index) =>
         index === input.stepIndex
-          ? { ...step, done: Boolean(input.done), doneAt: input.done ? new Date().toISOString() : null }
+          ? { ...step, done: Boolean(input.done), doneAt: input.done ? new Date().toISOString() : null, doneBy: input.done ? user.name : null }
           : step,
       );
     }

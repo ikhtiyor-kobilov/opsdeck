@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useI18n } from "@/components/i18n-provider";
+import { copyText } from "@/lib/client";
 
 /** Puts a copy button on every code block of the rendered text above it. */
 export function CodeCopy() {
@@ -13,8 +14,8 @@ export function CodeCopy() {
       button.className = "md-copy no-print";
       button.textContent = t("common.copy");
       button.addEventListener("click", () => {
-        void navigator.clipboard?.writeText(block.querySelector("pre code")?.textContent ?? "").then(() => {
-          button.textContent = t("common.copied");
+        void copyText(block.querySelector("pre code")?.textContent ?? "").then((ok) => {
+          button.textContent = t(ok ? "common.copied" : "common.copyFailed");
           setTimeout(() => (button.textContent = t("common.copy")), 1600);
         });
       });

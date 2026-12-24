@@ -20,9 +20,9 @@ function setupFor(kind: string, endpoint: string, token: string): string {
   if (kind === "alertmanager")
     return `# alertmanager.yml
 route:
-  receiver: opsdeck
+  receiver: opscraft
 receivers:
-  - name: opsdeck
+  - name: opscraft
     webhook_configs:
       - url: ${endpoint}
         send_resolved: true
@@ -43,7 +43,7 @@ var request = new HttpRequest();
 request.addHeader('Content-Type: application/json');
 request.addHeader('Authorization: Bearer ${token}');
 var response = request.post('${endpoint}', value);
-if (request.getStatus() >= 300) throw 'OpsDeckBook: ' + request.getStatus() + ' ' + response;
+if (request.getStatus() >= 300) throw 'OpsCraft: ' + request.getStatus() + ' ' + response;
 return 'OK';`;
   return `curl -X POST ${endpoint} \\
   -H "Authorization: Bearer ${token}" \\

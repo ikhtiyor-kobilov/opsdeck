@@ -1,9 +1,9 @@
 import type { Density, Effects } from "@/lib/preferences";
 
-export const THEME_COOKIE = "opsdeck_theme";
-export const SIDEBAR_COOKIE = "opsdeck_sidebar";
-export const EFFECTS_COOKIE = "opsdeck_effects";
-export const DENSITY_COOKIE = "opsdeck_density";
+export const THEME_COOKIE = "opscraft_theme";
+export const SIDEBAR_COOKIE = "opscraft_sidebar";
+export const EFFECTS_COOKIE = "opscraft_effects";
+export const DENSITY_COOKIE = "opscraft_density";
 const THEMES = ["auto", "day", "night"] as const;
 export type Theme = (typeof THEMES)[number];
 

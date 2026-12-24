@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { runbookRevisions, runbooks } from "@/db/schema";
 import { apiError, editOf, json, readBody, withWriter } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
+import { baseVersion } from "@/lib/knowledge/validation";
 import { hasPermission } from "@/lib/rbac";
 import { runbookEvent } from "@/lib/runbook-event";
 import { runbookInputSchema } from "@/lib/validation";
@@ -19,7 +20,7 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
   const current = existing[0];
   if (!current) return apiError("Runbook not found", 404);
 
-  const input = await readBody(request, editOf(runbookInputSchema));
+  const { baseVersion: base, ...input } = await readBody(request, editOf(runbookInputSchema).extend(baseVersion.shape));
   const publishing = (input.status ?? current.status) === "published" && input.status !== undefined && input.status !== current.status;
   // Editing a live runbook changes what is published just as much.
   if ((publishing || current.status === "published") && !hasPermission(user.role, "runbook:publish")) {
@@ -44,8 +45,9 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       version: contentChanged ? current.version + 1 : current.version,
       updatedAt: new Date(),
     })
-    .where(eq(runbooks.id, runbookId))
+    .where(and(eq(runbooks.id, runbookId), eq(runbooks.version, base ?? current.version)))
     .returning();
+  if (!updated) return apiError("Somebody saved this text while you were editing. Copy your changes and reload the page.", 409);
 
   if (contentChanged) {
     await db.insert(runbookRevisions).values({

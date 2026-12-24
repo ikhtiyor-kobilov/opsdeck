@@ -9,6 +9,7 @@ import { SEVERITIES } from "@/lib/ops/options";
 import { alertCounts, listAlertSources, listAlerts, listRunbooksFor } from "@/lib/ops/queries";
 import { listServiceOptions } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
+import { isId } from "@/lib/utils";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
@@ -19,7 +20,7 @@ type Search = { state?: string; severity?: string; q?: string; focus?: string };
 
 export default async function AlertsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("alerts")]);
-  const focus = Number(params.focus) || null;
+  const focus = isId(Number(params.focus)) ? Number(params.focus) : null;
   const [listed, counts, services, sources] = await Promise.all([listAlerts(params), alertCounts(), listServiceOptions(), listAlertSources()]);
   // A link from a notification must work even after the alert left this view.
   const focused = focus && !listed.some((alert) => alert.id === focus) ? await listAlerts({ id: focus, state: "all" }) : [];
@@ -60,7 +61,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
           { key: "severity", label: t("common.severity"), options: [{ value: "", label: t("inc.anySeverity"), empty: true }, ...SEVERITIES.map((value) => ({ value, label: t(`al.sev.${value}`) }))] },
         ]}
       />
-      <AlertList alerts={alerts} runbooks={runbooks} focus={focus} canManage={canManage} canIncident={canWrite(user, "incident:command")} hasSources={sources.length > 0} canConfigure={canWrite(user, "alert:configure")} filtered={query.size > 0} />
+      <AlertList key={focus ?? 0} alerts={alerts} runbooks={runbooks} focus={focus} canManage={canManage} canIncident={canWrite(user, "incident:command")} hasSources={sources.length > 0} canConfigure={canWrite(user, "alert:configure")} filtered={query.size > 0} />
     </div>
   );
 }

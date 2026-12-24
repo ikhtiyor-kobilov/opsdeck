@@ -43,7 +43,7 @@ export default async function StatusPage() {
           </Link>
         </div>
         <div className={cn("rounded-panel border px-5 py-5", calm ? "border-safe/50 bg-safe/10" : "border-fire/50 bg-fire/10")}>
-          <h1 className={cn("text-[clamp(20px,3vw,24px)] leading-tight", calm ? "text-ok" : "text-danger")}>{t(calm ? "st.allGood" : "st.degraded")}</h1>
+          <h1 className={cn("text-[clamp(18px,2.4vw,21px)] leading-tight", calm ? "text-ok" : "text-danger")}>{t(calm ? "st.allGood" : "st.degraded")}</h1>
           <p className="mt-1.5 text-[14px] text-muted">
             {t("st.updated")} <Time value={new Date()} style="time" />
           </p>

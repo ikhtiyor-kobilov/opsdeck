@@ -193,20 +193,21 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
   const [selected, setSelected] = useState<number | null>(openId);
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  // Where cards were dropped, until the server confirms it.
-  const [moved, setMoved] = useState<Record<number, TaskRow["status"]>>({});
+  // Where cards were dropped, until the row comes back changed: from then on the server is right.
+  const [moved, setMoved] = useState<Record<number, { status: TaskRow["status"]; since: number }>>({});
+  const statusOf = (task: TaskRow) => (moved[task.id]?.since === new Date(task.updatedAt).getTime() ? moved[task.id]!.status : task.status);
   const current = tasks.find((task) => task.id === selected) ?? (linked?.id === selected ? linked : null);
 
   const drop = async (status: TaskRow["status"]) => {
-    const id = dragging;
+    const task = tasks.find((candidate) => candidate.id === dragging);
     setOver(null);
     setDragging(null);
-    if (id === null || tasks.find((task) => task.id === id)?.status === status) return;
-    setMoved((map) => ({ ...map, [id]: status }));
+    if (!task || statusOf(task) === status) return;
+    const { id } = task;
+    setMoved((map) => ({ ...map, [id]: { status, since: new Date(task.updatedAt).getTime() } }));
     const ok = await run(`/api/tasks/${id}`, { method: "PATCH", body: { status } });
     if (!ok) setMoved(({ [id]: _failed, ...rest }) => rest);
   };
-  const statusOf = (task: TaskRow) => moved[task.id] ?? task.status;
 
   return (
     <>

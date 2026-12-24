@@ -76,6 +76,7 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
         method: runbook ? "PATCH" : "POST",
         body: {
           ...form,
+          ...(runbook ? { baseVersion: runbook.version } : {}),
           revisionNote: form.revisionNote.trim() || undefined,
           tags: [...new Set(form.tags.split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean))].slice(0, 10),
         },
@@ -144,7 +145,7 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
         </div>
       </div>
 
-      <aside className="space-y-4 lg:sticky lg:top-4">
+      <aside className="space-y-4 lg:sticky lg:top-20">
         <div className="panel space-y-4 p-4">
           <Field label={t("common.status")} hint={canPublish ? t(`rb.status.${form.status}.hint`) : t("rb.cannotPublish")}>
             <select className="input" value={form.status} onChange={(event) => set({ status: event.target.value as Runbook["status"] })}>

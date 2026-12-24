@@ -17,6 +17,8 @@ export function useDismiss(onClose: () => void, active: boolean) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
+      // The focused item disappears with the popover; the button that opened it comes first in the wrapper.
+      ref.current?.querySelector<HTMLElement>("button")?.focus();
       onClose();
     };
     document.addEventListener("pointerdown", onPointerDown, true);

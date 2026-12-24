@@ -1,23 +1,23 @@
-name: opsdeckbook
+name: opscraft
 
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-opsdeck}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opsdeck}
-      POSTGRES_DB: ${POSTGRES_DB:-opsdeckbook}
+      POSTGRES_USER: ${POSTGRES_USER:-opscraft}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opscraft}
+      POSTGRES_DB: ${POSTGRES_DB:-opscraft}
     volumes:
-      - opsdeck-pgdata:/var/lib/postgresql/data
+      - opscraft-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opsdeck} -d ${POSTGRES_DB:-opsdeckbook}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-opscraft} -d ${POSTGRES_DB:-opscraft}"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 10s
     networks:
-      - opsdeck
+      - opscraft
 
   app:
     build:
@@ -32,14 +32,14 @@ services:
       PORT: 3000
       HOSTNAME: 0.0.0.0
       APP_URL: ${APP_URL:-http://localhost:3000}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-opsdeck}:${POSTGRES_PASSWORD:-opsdeck}@db:5432/${POSTGRES_DB:-opsdeckbook}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-opscraft}:${POSTGRES_PASSWORD:-opscraft}@db:5432/${POSTGRES_DB:-opscraft}
       # First-run bootstrap: one workspace admin is created when the users table
       # is empty. No sample data is ever seeded.
-      OPSDECK_ADMIN_EMAIL: ${OPSDECK_ADMIN_EMAIL:?set OPSDECK_ADMIN_EMAIL in .env}
-      OPSDECK_ADMIN_PASSWORD: ${OPSDECK_ADMIN_PASSWORD:?set OPSDECK_ADMIN_PASSWORD in .env}
-      OPSDECK_INSECURE_COOKIES: ${OPSDECK_INSECURE_COOKIES:-false}
+      OPSCRAFT_ADMIN_EMAIL: ${OPSCRAFT_ADMIN_EMAIL:?set OPSCRAFT_ADMIN_EMAIL in .env}
+      OPSCRAFT_ADMIN_PASSWORD: ${OPSCRAFT_ADMIN_PASSWORD:?set OPSCRAFT_ADMIN_PASSWORD in .env}
+      OPSCRAFT_INSECURE_COOKIES: ${OPSCRAFT_INSECURE_COOKIES:-false}
       # Everything below is optional; see .env.example.
-      OPSDECK_TIMEZONE: ${OPSDECK_TIMEZONE:-UTC}
+      OPSCRAFT_TIMEZONE: ${OPSCRAFT_TIMEZONE:-UTC}
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-720}
       STATUS_PAGE_PUBLIC: ${STATUS_PAGE_PUBLIC:-true}
       TRUST_PROXY: ${TRUST_PROXY:-false}
@@ -57,7 +57,7 @@ services:
       retries: 3
       start_period: 25s
     networks:
-      - opsdeck
+      - opscraft
 
   # TLS with an automatic certificate: docker compose --profile tls up -d
   # Needs SITE_ADDRESS, APP_URL=https://<that name> and TRUST_PROXY=true in .env.
@@ -78,13 +78,13 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     networks:
-      - opsdeck
+      - opscraft
 
 volumes:
-  opsdeck-pgdata:
+  opscraft-pgdata:
   caddy-data:
   caddy-config:
 
 networks:
-  opsdeck:
+  opscraft:
     driver: bridge

@@ -147,6 +147,7 @@ export async function listTasks(filter: { q?: string; kind?: string; assignee?: 
       dueAt: tasks.dueAt,
       completedAt: tasks.completedAt,
       createdAt: tasks.createdAt,
+      updatedAt: tasks.updatedAt,
       createdByName: tasks.createdByName,
       externalRef: tasks.externalRef,
       assigneeId: tasks.assigneeId,

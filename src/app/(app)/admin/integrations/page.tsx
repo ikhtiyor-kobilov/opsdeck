@@ -48,9 +48,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   return (
     <div className="max-w-[1080px] space-y-4">
       <PageHeader title={t("nav.integrations")} />
-      <nav aria-label={t("nav.integrations")} className="flex flex-wrap gap-1.5">
+      <nav aria-label={t("nav.integrations")} className="tabs">
         {tabs.map((value) => (
-          <Link key={value} href={`/admin/integrations?tab=${value}`} aria-current={value === tab ? "page" : undefined} className="tab border border-line">
+          <Link key={value} href={`/admin/integrations?tab=${value}`} aria-current={value === tab ? "page" : undefined} className="tab">
             {t(`int.tab.${value}`)}
           </Link>
         ))}
