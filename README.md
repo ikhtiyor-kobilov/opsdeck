@@ -1,224 +1,214 @@
 # OpsDeckBook
 
-**Self-hosted, Dockerized operations console** — runbook library, incident command, service
-catalogue, on-call rotations and a full audit trail in one containerised application.
+A workspace for DevOps, SRE and system administrators: tasks, notes, runbooks, documentation and
+tables you fill in like Excel, with incidents, alerts and changes next to them. Self-hosted, one
+container plus Postgres, no telemetry. The interface is in Uzbek, English and Russian.
 
-No SaaS, no telemetry, no outbound calls. Everything lives in your own Postgres.
+![Sign-in page with a moving aurora](docs/screenshots/login.webp)
 
----
+[Start it](#start-it) · [Telegram](#telegram) · [Sending alerts](#sending-alerts) ·
+[Production](./DEPLOYMENT.md) · [Licence](#licence)
 
-## Why OpsDeckBook
-
-Teams keep their operational knowledge in wikis that nobody reads during an outage. OpsDeckBook
-turns that knowledge into something *executable*: a runbook is a document **and** a guided
-checklist, an incident is a timeline you can command, and every action is auditable.
-
-| Capability | What you get |
+| | |
 | --- | --- |
-| **Mission control** | MTTA / MTTR, 14-day incident volume, live incident timers, on-call status, service health strip |
-| **Runbook library** | Markdown authoring, versioned revisions, tags, categories, service ownership, search across body content |
-| **Guided executions** | Any `- [ ] step` in a runbook becomes a live checklist run with progress, completion and abort tracking |
-| **Incident command** | Severity ladder (SEV1–4), status flow (open → investigating → identified → monitoring → resolved), responder timeline, live elapsed timers |
-| **Postmortems** | Impact, root cause, resolution fields plus follow-up action items with owners, priorities and due dates |
-| **Service catalogue** | Tiering, ownership, paging channel, repo/dashboard/log links, health posture, runbook coverage & incident history |
-| **On-call** | Rotations (primary / secondary / escalation), live coverage, coverage-gap detection, upcoming schedule |
-| **Audit trail** | Every declaration, status change, run, publish and access change with actor + timestamp |
-| **Access control** | `admin` / `editor` / `viewer` roles, scrypt-hashed passwords, TOTP 2FA with recovery codes, opaque hashed sessions, per-IP login rate limiting |
+| ![Overview](docs/screenshots/overview.png) | ![The same in the light theme](docs/screenshots/overview-light.png) |
+| **Overview.** What needs somebody now, then your own work | **Light theme.** Or follow the system |
+| ![A runbook being carried out](docs/screenshots/runbook.png) | ![Tasks on a board](docs/screenshots/tasks.png) |
+| **Runbooks.** Steps become a checklist with a record | **Tasks.** Board, priorities, deadlines |
+| ![A table of servers](docs/screenshots/table.png) | ![A guide with a diagram](docs/screenshots/document.png) |
+| **Tables.** Filled in like Excel, opens `.xlsx` | **Documents.** Pictures, code, versions |
+| ![Notes with a pasted screenshot](docs/screenshots/notes.png) | ![Switching sections on and off](docs/screenshots/sections.png) |
+| **Notes.** Paste a screenshot, tick things off | **Control panel.** Sections on and off, per role |
 
----
+<details>
+<summary>An incident, and the phone view</summary>
 
-## Tech stack
+![An open incident with its timeline](docs/screenshots/incident.png)
 
-- **Next.js 16** (App Router, React 19, server components for reads, REST route handlers for writes)
-- **PostgreSQL 17** + **Drizzle ORM** (typed schema, SQL migrations applied at container boot)
-- **Tailwind CSS v4** design tokens, custom keyframe animation system, `prefers-reduced-motion` safe
-- **Self-hosted fonts** (`@fontsource-variable/inter`, `@fontsource-variable/jetbrains-mono`) — no Google Fonts requests
-- **Zod** validation on every mutating endpoint
-- Zero runtime dependencies on external services
+<img src="docs/screenshots/phone.png" alt="Tasks on a phone" width="320">
 
----
+</details>
 
-> Going live? Follow **[DEPLOYMENT.md](./DEPLOYMENT.md)** — an ordered production
-> checklist plus a candid list of current limitations.
+## What is in it
 
-## Quick start (Docker)
+| Section | What it does |
+| --- | --- |
+| **Tasks** | A board with priorities, deadlines and an assignee. Follow-ups of an incident land here |
+| **Notes** | Write first, sort later. Paste a screenshot straight into the text, tick steps off, turn a note into a task. Private until you share it |
+| **Reminders** | Private, one-off or repeating, also through Telegram |
+| **Runbooks** | Markdown with versions and ready templates for DevOps, SRE and SysAdmin. Every `- [ ] step` becomes a checklist that records who did what and when |
+| **Documents** | Guides, instructions and references in folders, with a table of contents, pictures, versions and a print view |
+| **Tables** | Type, Tab, Enter, copy and paste to and from Excel, undo, pictures in cells, sums. Opens and saves `.xlsx` and `.csv` |
+| **Files** | Shared pictures and files with a link to put anywhere |
+| **Services** | What you run, its state and what depends on it. Optional public status page |
+| **Incidents** | SEV1 to SEV4, timeline, linked incidents, files, root cause and follow-ups |
+| **Alerts** | From Prometheus Alertmanager, Grafana, Zabbix or any script. Repeats are folded together and nobody's alert is forgotten: it escalates |
+| **Changes** | Plan, rollback, risk, approval by a second person, a calendar |
+| **Reports** | Time to acknowledge and resolve, noisiest alerts, downtime per service, CSV export |
 
-```bash
-cp .env.example .env          # set POSTGRES_PASSWORD and admin credentials
-docker compose up -d --build
-docker compose logs -f app    # migrations apply automatically on boot
-open http://localhost:3000
-```
+**Any section can be switched off**, for everybody or for single roles, under *Control panel,
+Sections*. Nothing is deleted: switch it on again and everything is where it was.
 
-First boot creates **one** workspace administrator from `OPSDECK_ADMIN_EMAIL` /
-`OPSDECK_ADMIN_PASSWORD` plus the RBAC matrix. Nothing else is seeded — no sample users, services,
-runbooks or incidents. Production starts empty and every record comes from your team.
+## Two places for settings
 
-> Rotate the bootstrap password immediately after the first login (Profile → password).
-
-### Docker-less local development
-
-```bash
-npm install
-export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/app_db
-npx drizzle-kit push        # apply the schema
-npm run dev                 # http://localhost:3000
-```
-
-### Building the image manually
-
-`` bash
-docker build -t opsdeckbook:1.0.0 .
-docker run --rm -p 3000:3000 \
-  -e DATABASE_URL=postgresql://user:pass@host:5432/opsdeckbook \
-  opsdeckbook:1.0.0
-```
-
-The image is a three-stage build (`deps` → `builder` → `runner`):
-
-- final image contains only the Next.js **standalone** server bundle plus `pg`,
-- runs as the non-root `opsdeck` user (uid 1001),
-- applies `drizzle/*.sql` migrations through `scripts/migrate.mjs` before starting `server.js`,
-- exposes a `HEALTHCHECK` against `/api/health`.
-
----
-
-## Configuration
-
-| Variable | Default | Purpose |
+| | *Control panel* (administrators) | *My settings* (everybody) |
 | --- | --- | --- |
-| `DATABASE_URL` | — (required) | Postgres connection string |
-| `APP_URL` | `http://localhost:3000` | Public base URL used for metadata |
-| `APP_PORT` | `3000` | Host port published by compose |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `opsdeck` / `opsdeck` / `opsdeckbook` | compose database credentials |
-| `METRICS_TOKEN` | — (unset) | Bearer token that allows Prometheus to scrape `/api/metrics` |
-| `OPSDECK_ADMIN_EMAIL` | `admin@opsdeckbook.io` | Workspace admin created on first boot (empty DB only) |
-| `OPSDECK_ADMIN_PASSWORD` | `opsdeckbook` | Bootstrap admin password — change it right after the first login |
+| What | Sections, all records, people and roles, integrations, workspace defaults, audit trail | Profile, look and density, own menu, start page, Telegram, password and two-step sign-in |
+| For whom | The whole workspace | Only you |
 
----
+Administrators can list and delete every record from *Control panel, Records*, and hand notes,
+documents and tables over to somebody else. The one limit is deliberate: somebody else's private note
+or document can be deleted there, but not read.
 
-## Repository layout
+## Start it
 
-```
-src/
-  app/
-    (app)/                 authenticated console (shell + all pages)
-      page.tsx             mission control dashboard
-      runbooks/            library, detail, editor, new
-      incidents/           list, declare, incident room
-      services/            catalogue + service detail
-      oncall/ activity/ team/
-    api/                   REST surface (auth, runbooks, incidents, runs,
-                           services, oncall, team, action-items, search, health)
-    login/                 authentication screen
-  components/              shell, UI primitives, editors, consoles (client)
-  db/                      Drizzle schema + pooled client
-  lib/                     auth, queries, validation, markdown renderer, bootstrap
-docker/                    migrate.mjs, healthcheck.mjs, entrypoint.sh
-drizzle/                   generated SQL migrations (applied on boot)
-Dockerfile / docker-compose.yml / .env.example
-```
-
----
-
-## REST API
-
-All endpoints require a session cookie except `POST /api/auth/login` and `GET /api/health`.
-Write endpoints require the `editor` or `admin` role; user management requires `admin`.
-
-```
-GET    /api/health                          liveness + schema/bootstrap status
-GET    /api/metrics                         Prometheus gauges (session or METRICS_TOKEN)
-GET    /robots.txt                          disallow everything (private console)
-
-POST   /api/auth/login                      { email, password } → session cookie
-POST   /api/auth/logout
-GET    /api/auth/session                    current user
-PATCH  /api/auth/password                   rotate own password (revokes other sessions)
-GET    /api/auth/sessions                   list own active sessions
-DELETE /api/auth/sessions                   sign out every other device
-PATCH  /api/profile                         name, team, timezone, avatar accent
-
-GET    /api/webhooks                        admin · list registered webhooks
-POST   /api/webhooks                        admin · register { name, url, events, secret? }
-PUT    /api/webhooks                        admin · update / pause
-POST   /api/webhooks/:id                    admin · send a signed test delivery
-DELETE /api/webhooks/:id                    admin · remove
-
-GET    /api/runbooks?q&status&service       list / search
-POST   /api/runbooks                        create (title, body, status, serviceId, tags…)
-PATCH  /api/runbooks/:id                    update → creates a new revision
-DELETE /api/runbooks/:id                    admin only
-
-POST   /api/runs                            { runbookId, incidentId? } → guided run
-PATCH  /api/runs/:id                        { stepIndex, done } | { status }
-
-GET    /api/incidents?status&severity&q
-POST   /api/incidents                       declare an incident
-GET    /api/incidents/:id                   incident + timeline + actions + runs
-PATCH  /api/ineidents/:id                   status / severity / postmortem fields
-POST   /api/incidents/:id/updates           responder update (+ optional status change)
-
-POST   /api/action-items                    follow-up action
-PATCH  /api/action-items/:id                toggle / edit
-DELETE /api/action-items/:id
-
-GET    /api/services                        catalogue with health counters
-POST   /api/services · PATCH /api/services/:id · DELETE /api/services/:id
-
-GET    /api/oncall                          live + upcoming shifts
-POST   /api/oncall · DELETE /api/oncall/:id
-
-GET    /api/team                            members (admin)
-POST   /api/team · PATCH /api/team/:id · DELETE /api/team/:id
-
-GET    /api/search?q=                       global search (runbooks, incidents, services)
-```
-
-Example — declare an incident from CI or a chatbot:
+You need Git and Docker with Compose v2 (`docker compose version`).
 
 ```bash
-curl -X POST https://ops.internal/api/incidents \
-  -H 'content-type: application/json' \
-  -b 'opsdeck_session=<token>' \
-  -d '{"title":"Checkout 5xx spike","severity":"sev2","serviceId":1}'
+git clone https://github.com/ikhtiyor-kobilov/opsdeck.git
+cd opsdeck
+cp .env.example .env     # set POSTGRES_PASSWORD, OPSDECK_ADMIN_EMAIL, OPSDECK_ADMIN_PASSWORD
+docker compose up -d --build
+docker compose logs -f app
 ```
 
----
+`POSTGRES_PASSWORD` becomes part of a URL, so use letters and digits only.
 
-## Design system
+Open http://localhost:3000 and sign in with the administrator from `.env`. The first screen is in
+Uzbek: English and Russian are at the bottom of the sign-in page. The database starts empty.
+A sensible order for the first hour:
 
-- **Palette** — near-black navy canvas (`#05070e`), cyan signal accent (`#22d3ee`), violet secondary,
-  rose/amber/orange severity ladder, emerald for healthy states.
-- **Type** — Inter Variable for UI, JetBrains Mono for all operational data (refs, timers, labels).
-- **Motion** — staggered fade-ups, panel lift on hover, breathing status dots, scan-line on active
-  SEV1, shimmer skeletons, pop-in dialogs. All animation is disabled under
-  `prefers-reduced-motion: reduce`.
-- **Console affordances** — ⌘K / Ctrl-K command palette with global search, collapsible sidebar,
-  live UTC clock, skeleton loading states, keyboard-navigable results.
+1. **Control panel, Sections**: switch off what you do not need.
+2. **Control panel, Team**: one account per person. The password you give is temporary and has to be
+   replaced at the first sign-in.
+3. **Runbooks**: start from a template.
+4. **Control panel, Integrations**: connect Telegram and the monitoring.
 
----
+For production follow [DEPLOYMENT.md](./DEPLOYMENT.md).
 
-## Operations notes
+To update later: `git pull && docker compose up -d --build`. Migrations run on their own; make a backup
+first ([DEPLOYMENT.md](./DEPLOYMENT.md#5-upgrades)).
 
-- **Migrations** — `drizzle/` holds the SQL; `scripts/migrate.mjs` applies unapplied files inside a
-  tracking table (`opsdeckbook_migrations`) transactionally before the server boots. Generate new
-  ones after editing `src/db/schema.ts`:
-  ```bash
-  npx drizzle-kit generate --dialect=postgresql --schema=./src/db/schema.ts --out=./drizzle
-  ```
-- **Backups** — `docker compose exec db pg_dump -U opsdeck opsdeckbook > backup.sql`
-- **Upgrades** — pull the new image and `docker compose up -d`; migrations run automatically.
-- **TLS** — put a reverse proxy in front (a commented Caddy service is included in
-  `docker-compose.yml`) or terminate TLS at your load balancer.
-- **Health** — `GET /api/health` returns database status, bootstrap state, latency and uptime;
-  the Docker `HEALTHCHECK` and compose both use it.
-- **Security** — `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and
-  `Permissions-Policy` headers are set in `next.config.ts`; sessions are httpOnly, `sameSite=lax`
-  and `secure` in production.
+### Without Docker
 
----
+Node.js 22 or newer and PostgreSQL 17, with an empty database called `app_db`:
+
+```bash
+npm ci
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/app_db
+npm run db:migrate
+npm run dev
+```
+
+If `OPSDECK_ADMIN_PASSWORD` is not set, a random password is printed once in the log.
+
+## Telegram
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. *Control panel, Integrations*: paste the token, optionally add a team channel, send a test message.
+3. Everybody links their own account under *My settings, Telegram* and picks what they want to hear about.
+
+Alerts arrive with a button to acknowledge them. No public address is needed: the console asks
+Telegram for updates itself. The bot answers only linked accounts, and only in private chats.
+
+## Sending alerts
+
+Create a source under *Control panel, Integrations*, copy its token, then:
+
+```bash
+curl -X POST https://ops.example.com/api/ingest \
+  -H "authorization: Bearer oda_…" -H "content-type: application/json" \
+  -d '{"title":"Disk 92% full on db-1","severity":"warning","key":"disk-db-1","service":"postgres-main"}'
+```
+
+`key` identifies the problem: sending it again adds to the same alert, and `"status":"resolved"`
+closes it. Alertmanager, Grafana and Zabbix are understood in their own formats.
+
+Without an escalation policy an alert goes to everybody who can take it at once, and to the
+administrators again after 15 minutes. Policies are set in the same place.
+
+## Scripting the rest
+
+Each person can create API tokens under *My settings, Security*. A token has its owner's permissions,
+or only the reading half of them.
+
+```bash
+curl -H "authorization: Bearer odk_…" https://ops.example.com/api/tasks
+```
+
+Every section is backed by a JSON endpoint of the same name under `/api`: `tasks`, `notes`,
+`reminders`, `runbooks`, `documents`, `sheets`, `files`, `services`, `incidents`, `alerts`, `changes`,
+and `search`. `GET` lists, `POST` creates, `PATCH` and `DELETE` work on `/api/<name>/<id>`. Rows of a
+table are under `/api/sheets/<id>/rows`. Errors are `{ "error": "…" }` with a matching status code.
+Also:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/health` | 200 while the database answers, otherwise 503. No sign-in |
+| `GET /api/metrics` | Prometheus text format, `Authorization: Bearer $METRICS_TOKEN` |
+| `GET /api/export/<name>` | CSV |
+| `POST /api/cron/reminders` | Runs the scheduler once, for hosts that put the process to sleep |
+
+Outgoing webhooks carry `x-opsdeck-signature`; the integrations page shows how to check it.
+
+## Settings of the server
+
+All of them are listed with comments in [.env.example](./.env.example). The ones worth knowing:
+
+| Variable | Default | |
+| --- | --- | --- |
+| `APP_URL` | `http://localhost:3000` | Address people open. Used in links sent to Telegram and webhooks |
+| `OPSDECK_TIMEZONE` | `UTC` | Zone given to new accounts |
+| `SESSION_IDLE_MINUTES` | `720` | Sign-out after inactivity |
+| `TRUST_PROXY` | `false` | Set to `true` behind one reverse proxy, otherwise all visitors share one login limit |
+| `OPSDECK_INSECURE_COOKIES` | `false` | `true` only for plain HTTP inside a trusted network |
+| `STATUS_PAGE_PUBLIC` | `true` | `false` removes the public `/status` page |
+
+## How it is built
+
+Next.js 16 (App Router, React 19), PostgreSQL 17 with Drizzle, Tailwind CSS 4, Zod, three.js. No queue
+and no Redis: rate limits, the scheduler lock and sessions live in Postgres, so several app containers
+can run side by side and exactly one of them runs the schedule. Files live in Postgres too, so one
+backup holds everything.
+
+```
+src/app/(app)/      one folder per page
+src/app/api/        route handlers
+src/components/     interface
+src/lib/ops/        alerts, escalation, changes, runbooks, services
+src/lib/knowledge/  notes, documents, tables, files
+src/lib/sections.ts the sections that can be switched on and off
+src/lib/dictionary/ texts in three languages
+src/lib/scene/      the WebGL aurora
+src/db/schema.ts    tables
+drizzle/            SQL migrations, applied when the container starts
+docker/             entrypoint, migrations, health check, backups, Caddy
+scripts/smoke.mjs   end-to-end check of a running server
+```
+
+```bash
+npm run lint && npm run typecheck && npm test   # before every commit
+npm run db:generate                             # after changing src/db/schema.ts
+node scripts/smoke.mjs http://localhost:3000 <email> <password>
+```
+
+`src/lib/dictionaries.test.ts` fails when the interface asks for a text that does not exist or when a
+text is no longer used.
+
+### Look
+
+Neutral graphite, one accent taken from the green of northern light, Geist and Geist Mono. Colour is
+reserved for state. The light itself is a WebGL scene of about a thousand thin lines on the sign-in
+page and above the overview; three.js is loaded after the page and only there. It draws a single frame
+under `prefers-reduced-motion`, lowers its resolution or stops on slow machines, and can be calmed or
+switched off for the workspace or for one person. Dark is the default; light and "like the system" are
+in *My settings*.
+
+Keyboard: `Ctrl K` or `/` searches. `Shift` with D, T, N, R, X, I opens the overview, tasks, notes,
+runbooks, tables and a new incident.
 
 ## Licence
 
-MIT — fork it, host it, make it yours.
+[MIT](./LICENSE). Use it, change it, run it at work. Bugs and ideas go to
+[Issues](https://github.com/ikhtiyor-kobilov/opsdeck/issues); leave tokens, addresses and logs with
+personal data out of them.
