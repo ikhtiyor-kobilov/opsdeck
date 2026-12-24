@@ -37,6 +37,19 @@ export function isEditable(status: ChangeStatus): boolean {
   return status === "draft" || status === "pending_approval";
 }
 
+/**
+ * Four eyes. Whoever asked for a change or wrote its last version does not
+ * approve it while somebody else can. If only the two of them may approve, the
+ * one who did not write that version decides; somebody alone may do both.
+ */
+export function mayApprove(userId: number, change: Pick<Change, "requesterId" | "editedById">, approvers: number[]): boolean {
+  const authors = [change.requesterId, change.editedById];
+  const others = approvers.filter((id) => id !== userId);
+  if (!authors.includes(userId) || others.length === 0) return true;
+  if (others.some((id) => !authors.includes(id))) return false;
+  return (change.editedById ?? change.requesterId) !== userId;
+}
+
 type Window = Pick<Change, "id" | "status" | "plannedStart" | "plannedEnd" | "serviceIds">;
 
 const LIVE: ChangeStatus[] = ["pending_approval", "approved", "in_progress"];

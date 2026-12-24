@@ -131,7 +131,7 @@ export const admin = {
   "pr.tgOpen": ["Botni ochish", "Open the bot", "Открыть бота"],
   "pr.tgUntil": ["Kod amal qilish muddati:", "The code works until", "Код действует до"],
   "pr.password": ["Parol", "Password", "Пароль"],
-  "pr.passwordHint": ["Almashtirsangiz, boshqa qurilmalardagi seanslar yopiladi", "Changing it signs you out on other devices", "После смены сеансы на других устройствах завершатся"],
+  "pr.passwordHint": ["Almashtirsangiz, boshqa qurilmalardagi seanslar yopiladi va API tokenlaringiz bekor bo'ladi", "Changing it signs you out on other devices and revokes your API tokens", "После смены сеансы на других устройствах завершатся, а ваши API-токены будут отозваны"],
   "pr.twoFactor": ["Ikki bosqichli kirish", "Two-step sign-in", "Двухэтапный вход"],
   "pr.twoFactorOn": ["Yoqilgan: kirishda telefondagi kod ham so'raladi", "On: signing in also asks for a code from your phone", "Включён: при входе нужен код с телефона"],
   "pr.twoFactorOff": ["O'chiq: parolni bilgan odam kira oladi", "Off: anyone who knows the password can get in", "Выключен: войти может любой, кто знает пароль"],

@@ -1,0 +1,2 @@
+ALTER TABLE "changes" ADD COLUMN "edited_by_id" integer;--> statement-breakpoint
+ALTER TABLE "changes" ADD CONSTRAINT "changes_edited_by_id_users_id_fk" FOREIGN KEY ("edited_by_id") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;

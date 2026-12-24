@@ -91,6 +91,7 @@ export const changeSchema = z.object({
 export const changeActionSchema = z.object({
   action: z.enum(["submit", "approve", "reject", "start", "complete", "fail", "cancel", "reopen"]),
   note: text(2000),
+  seen: instant.optional(),
 });
 
 /* ----------------------------------------------------------- API tokens */

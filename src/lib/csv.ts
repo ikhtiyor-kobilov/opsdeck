@@ -4,7 +4,7 @@ export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
   let text = value instanceof Date ? value.toISOString() : Array.isArray(value) ? value.join("; ") : String(value);
   // Excel and Sheets execute cells that start with these characters.
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if ((typeof value === "string" || Array.isArray(value)) && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

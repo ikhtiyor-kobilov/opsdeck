@@ -137,7 +137,7 @@ const NEEDS_NOTE: ChangeAction[] = ["reject", "fail"];
 const TAKES_NOTE: ChangeAction[] = [...NEEDS_NOTE, "approve", "complete", "cancel"];
 
 /** The next steps this person can take, one note field for all of them. */
-export function ChangeActions({ id, actions }: { id: number; actions: ChangeAction[] }) {
+export function ChangeActions({ id, seen, actions }: { id: number; seen: string; actions: ChangeAction[] }) {
   const { t } = useI18n();
   const { run, pending, error } = useAction();
   const [note, setNote] = useState("");
@@ -152,7 +152,7 @@ export function ChangeActions({ id, actions }: { id: number; actions: ChangeActi
             type="button"
             disabled={pending || (NEEDS_NOTE.includes(action) && !note.trim())}
             title={NEEDS_NOTE.includes(action) && !note.trim() ? t("ch.noteRequired") : undefined}
-            onClick={() => void run(`/api/changes/${id}`, { method: "POST", body: { action, note: note.trim() || null } }, { toast: t("common.saved"), then: () => setNote("") })}
+            onClick={() => void run(`/api/changes/${id}`, { method: "POST", body: { action, note: note.trim() || null, seen } }, { toast: t("common.saved"), then: () => setNote("") })}
             className={cn("btn", PRIMARY.includes(action) ? "btn-primary" : NEEDS_NOTE.includes(action) ? "btn-danger" : "btn-ghost")}
           >
             {t(`ch.action.${action}`)}

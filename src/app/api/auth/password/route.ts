@@ -1,6 +1,6 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { sessions, users } from "@/db/schema";
+import { apiTokens, sessions, users } from "@/db/schema";
 import { apiError, json, readBody, withAuth } from "@/lib/api";
 import { currentSessionId, hashPassword, logActivity, verifyPassword } from "@/lib/auth";
 import { passwordIssues } from "@/lib/security";
@@ -31,14 +31,14 @@ export const PATCH = withAuth(async ({ user, request }) => {
     return apiError(`Password needs ${issues.join(", ")}`, 422);
   }
 
-  await db
-    .update(users)
-    .set({ passwordHash: hashPassword(input.newPassword), mustChangePassword: false })
-    .where(eq(users.id, user.id));
-
-  // A password change must end whatever was signed in with the old one.
+  // Whoever got in with the old password may have left a token behind, so tokens end with the sessions.
   const current = await currentSessionId();
-  await db.delete(sessions).where(and(eq(sessions.userId, user.id), current ? ne(sessions.id, current) : undefined));
+  const passwordHash = hashPassword(input.newPassword);
+  await db.transaction(async (tx) => {
+    await tx.update(users).set({ passwordHash, mustChangePassword: false }).where(eq(users.id, user.id));
+    await tx.delete(sessions).where(and(eq(sessions.userId, user.id), current ? ne(sessions.id, current) : undefined));
+    await tx.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.userId, user.id), isNull(apiTokens.revokedAt)));
+  });
 
   await logActivity({
     actorId: user.id,

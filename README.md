@@ -140,7 +140,7 @@ Every section is backed by a JSON endpoint of the same name under `/api`: `tasks
 `reminders`, `runbooks`, `documents`, `sheets`, `files`, `services`, `incidents`, `alerts`, `changes`,
 and `search`. `GET` lists, `POST` creates, `PATCH` and `DELETE` work on `/api/<name>/<id>`. Rows of a
 table are under `/api/sheets/<id>/rows`. Errors are `{ "error": "…" }` with a matching status code.
-Also:
+Approving a change also needs `seen`, the `updatedAt` of the version you read. Also:
 
 | Endpoint | Purpose |
 | --- | --- |

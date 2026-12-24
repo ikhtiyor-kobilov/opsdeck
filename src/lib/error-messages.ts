@@ -49,7 +49,7 @@ const EXACT: Record<string, Pair> = {
   "Only the incident commander or an admin can edit core fields": ["Asosiy maydonlarni faqat insident komandiri yoki admin o'zgartiradi", "Основные поля меняет только командир инцидента или администратор"],
   "Only the requester can delete this draft": ["Qoralamani faqat muallifi o'chira oladi", "Удалить черновик может только автор"],
   "Only the requester can edit this change": ["O'zgarishni faqat muallifi tahrirlay oladi", "Редактировать изменение может только автор"],
-  "Somebody other than the requester has to approve this change": ["O'zgarishni so'rovchidan boshqa odam tasdiqlashi kerak", "Согласовать изменение должен не его автор"],
+  "Somebody who did not write this change has to approve it": ["O'zgarishni uni yozmagan odam tasdiqlashi kerak", "Согласовать изменение должен тот, кто его не писал"],
   "Somebody has just updated this change. Reload the page.": ["Bu o'zgarishni hozirgina boshqa odam yangiladi. Sahifani yangilang.", "Изменение только что обновил другой человек. Обновите страницу."],
   "The planned window is already over. Update the times first.": ["Rejalashtirilgan vaqt o'tib ketgan. Avval vaqtni yangilang.", "Плановое окно уже прошло. Сначала обновите время."],
   "The window has to end after it starts": ["Tugash vaqti boshlanishidan keyin bo'lishi kerak", "Окончание должно быть позже начала"],

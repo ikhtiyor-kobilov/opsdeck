@@ -85,6 +85,13 @@
       "when": 1798091005585,
       "tag": "0011_knowledge_and_sections",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798097328373,
+      "tag": "0012_change_editor",
+      "breakpoints": true
     }
   ]
 }

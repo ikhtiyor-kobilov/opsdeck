@@ -128,7 +128,7 @@ export default async function ChangePage({ params }: Props) {
             ) : (
               <p className="px-4 py-4 text-[15px] font-semibold">{t(`ch.status.${change.status}`)}</p>
             )}
-            {actions.length > 0 ? <ChangeActions id={change.id} actions={actions} /> : null}
+            {actions.length > 0 ? <ChangeActions id={change.id} seen={change.updatedAt.toISOString()} actions={actions} /> : null}
           </Panel>
           <Panel as="section">
             <PanelHeader title={t("common.details")} />

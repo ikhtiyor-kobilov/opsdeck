@@ -277,7 +277,8 @@ async function planningFlow(admin, serviceId) {
     const roles = (await admin.get("/api/roles")).json?.roles ?? [];
     const approving = new Set(roles.filter((role) => role.permissions.some((permission) => permission.key === "change:approve" && permission.granted)).map((role) => role.key));
     const approvers = ((await admin.get("/api/team")).json?.team ?? []).filter((member) => member.active && approving.has(member.role)).length;
-    const own = await admin.post(`/api/changes/${id}`, { action: "approve" });
+    const seen = submitted.json?.change?.updatedAt;
+    const own = await admin.post(`/api/changes/${id}`, { action: "approve", seen });
     check(approvers > 1 ? "nobody approves their own change" : "the only approver may approve their own change", own.status === (approvers > 1 ? 403 : 200), { approvers, answer: own.json ?? own.status });
     check("change is cancelled", (await admin.post(`/api/changes/${id}`, { action: "cancel", note: "smoke" })).status === 200);
   }
@@ -324,6 +325,19 @@ async function people(admin) {
 
   const operator = await hire("operator");
   const viewer = await hire("viewer");
+
+  const lead = await hire("editor");
+  const inHours = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const plan = (await admin.post("/api/changes", { title: `Smoke four eyes ${stamp}`, kind: "normal", plannedStart: inHours(1), plannedEnd: inHours(2), rollbackPlan: "- undo" })).json?.change;
+  await lead.person.patch(`/api/changes/${plan?.id}`, { implementationPlan: "- rewritten" });
+  const sent = (await lead.person.post(`/api/changes/${plan?.id}`, { action: "submit" })).json?.change;
+  check("nobody approves a change they have rewritten", (await lead.person.post(`/api/changes/${plan?.id}`, { action: "approve", seen: sent?.updatedAt })).status === 403);
+  check("an approval of an older version is refused", [403, 409].includes((await admin.post(`/api/changes/${plan?.id}`, { action: "approve", seen: plan?.updatedAt })).status));
+  await admin.post(`/api/changes/${plan?.id}`, { action: "cancel", note: "smoke" });
+
+  const leftover = (await viewer.person.post("/api/tokens", { name: "Smoke token", readOnly: true, expiresInDays: 1 })).json?.token;
+  await viewer.person.patch("/api/auth/password", { currentPassword: chosen, newPassword: `${chosen}x` });
+  check("a new password ends API tokens", Boolean(leftover) && (await client(leftover).get("/api/alerts")).status === 401);
 
   check("viewer reads", (await viewer.person.get("/api/alerts")).status === 200);
   for (const [name, path, body] of [

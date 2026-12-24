@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { changes, users, type Change } from "@/db/schema";
 import { HttpError } from "@/lib/api";
@@ -6,7 +6,7 @@ import { audit } from "@/lib/audit";
 import { baseUrl } from "@/lib/base-url";
 import { notifyUsers } from "@/lib/notifications";
 import { releaseSuppressed } from "@/lib/ops/alerts";
-import { CHANGE_RULES, nextStatus, type ChangeAction } from "@/lib/ops/changes";
+import { CHANGE_RULES, mayApprove, nextStatus, type ChangeAction } from "@/lib/ops/changes";
 import { hasPermission } from "@/lib/rbac";
 import { dispatchWebhooks } from "@/lib/webhooks";
 
@@ -28,17 +28,17 @@ async function approverIds(exceptUserId: number) {
   return rows.filter((row) => hasPermission(row.role, "change:approve")).map((row) => row.id);
 }
 
-export async function moveChange(id: number, action: ChangeAction, note: string | null, actor: Actor): Promise<Change> {
+/** `seen` is the `updatedAt` of the version the approver read. An approval counts for that version only. */
+export async function moveChange(id: number, action: ChangeAction, note: string | null, actor: Actor, seen?: Date): Promise<Change> {
   if (!hasPermission(actor.role, CHANGE_RULES[action].permission)) throw new HttpError("Insufficient permissions", 403);
   const [current] = await db.select().from(changes).where(eq(changes.id, id)).limit(1);
   if (!current) throw new HttpError("Change not found", 404);
   const status = nextStatus(current.status, action, current.kind);
   if (!status) throw new HttpError(`A change that is ${current.status.replace("_", " ")} cannot be ${VERB[action]}`, 409);
 
-  // Four eyes: nobody approves their own change, unless they are the only
-  // person in the workspace who can approve at all.
-  if (action === "approve" && current.requesterId === actor.id && (await approverIds(actor.id)).length > 0) {
-    throw new HttpError("Somebody other than the requester has to approve this change", 403);
+  if (action === "approve") {
+    if (!mayApprove(actor.id, current, await approverIds(actor.id))) throw new HttpError("Somebody who did not write this change has to approve it", 403);
+    if (seen?.getTime() !== current.updatedAt.getTime()) throw new HttpError("Somebody has just updated this change. Reload the page.", 409);
   }
   if ((action === "reject" || action === "fail") && !note) throw new HttpError("Write a short note explaining why", 422);
   if (action === "submit" && current.kind !== "emergency" && !current.rollbackPlan) {
@@ -63,7 +63,14 @@ export async function moveChange(id: number, action: ChangeAction, note: string 
       ...(action === "complete" || action === "fail" ? { actualEnd: now, outcomeNote: note } : {}),
     })
     // Compare-and-set, so two people cannot take different decisions at once.
-    .where(and(eq(changes.id, id), eq(changes.status, current.status)))
+    .where(
+      and(
+        eq(changes.id, id),
+        eq(changes.status, current.status),
+        // Postgres keeps microseconds, JavaScript does not.
+        action === "approve" ? sql`date_trunc('milliseconds', ${changes.updatedAt}) = ${current.updatedAt.toISOString()}::timestamptz` : undefined,
+      ),
+    )
     .returning();
   if (!updated) throw new HttpError("Somebody has just updated this change. Reload the page.", 409);
 

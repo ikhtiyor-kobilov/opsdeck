@@ -551,6 +551,8 @@ export const changes = pgTable(
     suppressAlerts: boolean("suppress_alerts").notNull().default(true),
     requesterId: integer("requester_id").references(() => users.id, { onDelete: "set null" }),
     requesterName: text("requester_name"),
+    /** Who wrote the version that is up for approval, when it is not the requester. */
+    editedById: integer("edited_by_id").references(() => users.id, { onDelete: "set null" }),
     implementerId: integer("implementer_id").references(() => users.id, { onDelete: "set null" }),
     approverId: integer("approver_id").references(() => users.id, { onDelete: "set null" }),
     approverName: text("approver_name"),

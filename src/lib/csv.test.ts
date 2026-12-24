@@ -8,5 +8,6 @@ describe("csv", () => {
 
   it("neutralises spreadsheet formulas but leaves numbers alone", () => {
     expect(toCsv([{ a: "=1+1", b: -5 }], ["a", "b"])).toContain("'=1+1,-5");
+    expect(toCsv([{ a: ["=1+1", "ok"] }], ["a"])).toContain("'=1+1; ok");
   });
 });
