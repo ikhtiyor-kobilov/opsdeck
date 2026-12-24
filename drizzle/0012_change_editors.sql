@@ -1,0 +1,1 @@
+ALTER TABLE "changes" ADD COLUMN "editor_ids" integer[] DEFAULT '{}' NOT NULL;

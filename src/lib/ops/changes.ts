@@ -38,16 +38,16 @@ export function isEditable(status: ChangeStatus): boolean {
 }
 
 /**
- * Four eyes. Whoever asked for a change or wrote its last version does not
- * approve it while somebody else can. If only the two of them may approve, the
- * one who did not write that version decides; somebody alone may do both.
+ * Four eyes. Whoever asked for a change or had a hand in it does not approve
+ * it while somebody else can. If all who may approve took part, anybody but the
+ * author of the last version decides; somebody alone may do both.
  */
-export function mayApprove(userId: number, change: Pick<Change, "requesterId" | "editedById">, approvers: number[]): boolean {
-  const authors = [change.requesterId, change.editedById];
+export function mayApprove(userId: number, change: Pick<Change, "requesterId" | "editorIds">, approvers: number[]): boolean {
+  const authors = [change.requesterId, ...change.editorIds];
   const others = approvers.filter((id) => id !== userId);
   if (!authors.includes(userId) || others.length === 0) return true;
   if (others.some((id) => !authors.includes(id))) return false;
-  return (change.editedById ?? change.requesterId) !== userId;
+  return authors.at(-1) !== userId;
 }
 
 type Window = Pick<Change, "id" | "status" | "plannedStart" | "plannedEnd" | "serviceIds">;

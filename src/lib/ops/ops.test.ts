@@ -17,8 +17,8 @@ describe("change workflow", () => {
   });
 
   it("lets nobody approve what they asked for or wrote", () => {
-    const change = { requesterId: 1, editedById: null };
-    const edited = { requesterId: 1, editedById: 2 };
+    const change = { requesterId: 1, editorIds: [] };
+    const edited = { requesterId: 1, editorIds: [2] };
     expect(mayApprove(1, change, [1, 2])).toBe(false);
     expect(mayApprove(2, change, [1, 2])).toBe(true);
     // Rewriting somebody else's change does not make it safe to approve.
@@ -27,6 +27,8 @@ describe("change workflow", () => {
     expect(mayApprove(3, edited, [1, 2, 3])).toBe(true);
     expect(mayApprove(2, edited, [1, 2])).toBe(false);
     expect(mayApprove(1, edited, [1, 2])).toBe(true);
+    // Somebody else's edit on top does not wash it clean.
+    expect(mayApprove(2, { requesterId: 1, editorIds: [2, 1] }, [1, 2, 3])).toBe(false);
     expect(mayApprove(1, change, [1])).toBe(true);
   });
 

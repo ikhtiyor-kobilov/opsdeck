@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { changes } from "@/db/schema";
 import { apiError, editOf, idParam, json, readBody, withAuth, withPermission } from "@/lib/api";
@@ -34,7 +34,7 @@ export const PATCH = withPermission("change:request", async ({ user, request, pa
   if (current.requesterId !== user.id && !hasPermission(user.role, "change:approve")) return apiError("Only the requester can edit this change", 403);
   if ((input.plannedEnd ?? current.plannedEnd) <= (input.plannedStart ?? current.plannedStart)) return apiError("The window has to end after it starts", 422);
   // Whoever approves must see what they approve: editing sends it back to draft.
-  const [change] = await db.update(changes).set({ ...input, status: "draft", editedById: user.id, updatedAt: new Date() }).where(and(eq(changes.id, id), eq(changes.status, current.status))).returning();
+  const [change] = await db.update(changes).set({ ...input, status: "draft", editorIds: sql`array_append(array_remove(${changes.editorIds}, ${user.id}), ${user.id})`, updatedAt: new Date() }).where(and(eq(changes.id, id), eq(changes.status, current.status))).returning();
   if (!change) return apiError("Somebody has just updated this change. Reload the page.", 409);
   await audit(user, "updated", "change", id, `edited ${change.ref}`);
   return json({ change });

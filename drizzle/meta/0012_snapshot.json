@@ -1,5 +1,5 @@
 {
-  "id": "aeada645-971b-48c8-887d-615c1b1219d0",
+  "id": "6600e62d-9dd9-462f-92ba-5bc7c0297104",
   "prevId": "d1f94945-6451-4804-aa11-b3ae6c907977",
   "version": "7",
   "dialect": "postgresql",
@@ -788,11 +788,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "edited_by_id": {
-          "name": "edited_by_id",
-          "type": "integer",
+        "editor_ids": {
+          "name": "editor_ids",
+          "type": "integer[]",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{}'"
         },
         "implementer_id": {
           "name": "implementer_id",
@@ -905,19 +906,6 @@
           "tableTo": "users",
           "columnsFrom": [
             "requester_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "changes_edited_by_id_users_id_fk": {
-          "name": "changes_edited_by_id_users_id_fk",
-          "tableFrom": "changes",
-          "tableTo": "users",
-          "columnsFrom": [
-            "edited_by_id"
           ],
           "columnsTo": [
             "id"

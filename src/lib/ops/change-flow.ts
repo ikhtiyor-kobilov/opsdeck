@@ -62,15 +62,9 @@ export async function moveChange(id: number, action: ChangeAction, note: string 
       ...(action === "start" ? { actualStart: now } : {}),
       ...(action === "complete" || action === "fail" ? { actualEnd: now, outcomeNote: note } : {}),
     })
-    // Compare-and-set, so two people cannot take different decisions at once.
-    .where(
-      and(
-        eq(changes.id, id),
-        eq(changes.status, current.status),
-        // Postgres keeps microseconds, JavaScript does not.
-        action === "approve" ? sql`date_trunc('milliseconds', ${changes.updatedAt}) = ${current.updatedAt.toISOString()}::timestamptz` : undefined,
-      ),
-    )
+    // Compare-and-set: the checks above hold only for the version they read, so an edit
+    // or a decision in between makes this a conflict. Postgres keeps microseconds, JavaScript does not.
+    .where(and(eq(changes.id, id), eq(changes.status, current.status), sql`date_trunc('milliseconds', ${changes.updatedAt}) = ${current.updatedAt.toISOString()}::timestamptz`))
     .returning();
   if (!updated) throw new HttpError("Somebody has just updated this change. Reload the page.", 409);
 
