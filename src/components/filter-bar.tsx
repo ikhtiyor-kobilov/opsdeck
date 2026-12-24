@@ -1,93 +1,90 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useI18n } from "@/components/i18n-provider";
 import { Loader2, Search, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { useI18n } from "@/components/i18n-provider";
 
-export type FilterConfig = {
-  key: string;
-  label: string;
-  options: { value: string; label: string }[];
-};
+/** `empty` marks the choice that means "no filter" and keeps the address clean. */
+export type FilterOption = { value: string; label: string; empty?: boolean };
+export type FilterConfig = { key: string; label: string; options: FilterOption[] };
 
-export function FilterBar({
-  placeholder,
-  filters = [],
-}: {
-  placeholder: string;
-  filters?: FilterConfig[];
-}) {
+export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { placeholder: string; filters?: FilterConfig[]; ignore?: string[]; keep?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
   const [query, setQuery] = useState(searchParams.get("q") ?? "");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const push = (key: string, value: string) => {
-    const params = new URLSearchParams(searchParams.toString());
+    // The address at the moment of the change, not the one this was rendered with.
+    const params = new URLSearchParams(window.location.search);
+    for (const name of ignore) params.delete(name);
     if (value) params.set(key, value);
     else params.delete(key);
-    startTransition(() => router.replace(`${pathname}?${params.toString()}`));
+    startTransition(() => router.replace(params.size ? `${pathname}?${params}` : pathname, { scroll: false }));
   };
-
-  useEffect(() => {
-    const id = setTimeout(() => {
-      if ((searchParams.get("q") ?? "") !== query) push("q", query);
-    }, 300);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
-
-  const active = [...searchParams.entries()].some(([k, v]) => v && k !== "q");
+  const active = filters.some((filter) => searchParams.get(filter.key)) || Boolean(searchParams.get("q"));
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="no-print flex flex-wrap items-center gap-2">
       <div className="relative min-w-[220px] flex-1">
-        <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" />
+        {pending ? <Loader2 size={16} className="absolute left-3 top-1/2 -translate-y-1/2 animate-spin text-muted" /> : <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />}
         <input
+          type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(event) => {
+            const { value } = event.target;
+            setQuery(value);
+            clearTimeout(timer.current);
+            timer.current = setTimeout(() => push("q", value.trim()), 300);
+          }}
           placeholder={placeholder}
-          className="input pl-10"
+          aria-label={placeholder}
+          className="input pl-9"
         />
-        {pending ? (
-          <Loader2 size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2 animate-spin text-accent" />
-        ) : null}
       </div>
-
-      {filters.map((filter) => (
-        <select
-          key={filter.key}
-          value={searchParams.get(filter.key) ?? "all"}
-          onChange={(e) => push(filter.key, e.target.value === "all" ? "" : e.target.value)}
-          className="input w-auto min-w-[150px] py-2.5 text-[13px]"
-          aria-label={filter.label}
-        >
-          {filter.options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      ))}
-
+      {filters.map((filter) => {
+        const fallback = filter.options.findIndex((option) => option.empty ?? option.value === "all");
+        const current = searchParams.get(filter.key);
+        const selected = current === null ? fallback : filter.options.findIndex((option, index) => index !== fallback && option.value === current);
+        return (
+          <select
+            key={filter.key}
+            aria-label={filter.label}
+            className="input w-auto max-w-[210px]"
+            value={selected === -1 ? fallback : selected}
+            onChange={(event) => {
+              const index = Number(event.target.value);
+              push(filter.key, index === fallback ? "" : filter.options[index]!.value);
+            }}
+          >
+            {filter.options.map((option, index) => (
+              <option key={index} value={index}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        );
+      })}
       {active ? (
         <button
-          onClick={() =>
-            startTransition(() => router.replace(pathname))
-          }
-          className="btn btn-ghost btn-sm"
+          type="button"
+          onClick={() => {
+            clearTimeout(timer.current);
+            setQuery("");
+            // `keep` is part of where we are, not of the filter.
+            const kept = keep ? searchParams.get(keep) : null;
+            startTransition(() => router.replace(keep && kept ? `${pathname}?${new URLSearchParams({ [keep]: kept })}` : pathname, { scroll: false }));
+          }}
+          className="btn btn-ghost"
         >
-          <X size={13} /> Reset
+          <X size={15} /> {t("common.reset")}
         </button>
       ) : null}
-
-      <span className={cn("label ml-auto", pending ? "text-accent" : "text-faint")}>
-        {pending ? t("common.filtering") : t("common.instant")}
-      </span>
     </div>
   );
 }

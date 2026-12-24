@@ -35,12 +35,21 @@ jobs:
       - name: Unit tests
         run: npm run test
 
+      - name: Migrations match the schema
+        run: |
+          npm run db:generate
+          test -z "$(git status --porcelain drizzle)" || { git status --short drizzle; echo "run npm run db:generate and commit the result"; exit 1; }
+
+      - name: Known vulnerabilities in what we ship
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Build
         run: npm run build
 
   smoke:
     name: Docker build + end-to-end smoke test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: lint-test-build
     env:
       POSTGRES_USER: opsdeck
@@ -56,7 +65,6 @@ jobs:
       - name: Write .env for the compose stack
         run: |
           cat > .env <<EOF
-          DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
           POSTGRES_USER=${POSTGRES_USER}
           POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
           POSTGRES_DB=${POSTGRES_DB}
@@ -71,7 +79,7 @@ jobs:
           EOF
 
       - name: Build and start the stack
-        run: docker compose -f docker-compose.yml up -d --build
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 
       - name: Wait for /api/health
         run: |
@@ -83,16 +91,23 @@ jobs:
             sleep 2
           done
           echo "app never became healthy" >&2
-          docker compose -f docker-compose.yml logs app
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml logs app
           exit 1
 
       - name: Run smoke test
-        run: node scripts/smoke.mjs "${APP_URL}" "${OPSDECK_ADMIN_EMAIL}" "${OPSDECK_ADMIN_PASSWORD}"
+        run: node scripts/smoke.mjs "${APP_URL}" "${OPSDECK_ADMIN_EMAIL}" "${OPSDECK_ADMIN_PASSWORD}" --full
+
+      - name: Back up, restore, check again
+        run: |
+          make backup
+          make restore FILE="$(ls -t backups/*.sql.gz | head -1)"
+          for i in $(seq 1 30); do curl -fsS "${APP_URL}/api/health" && break; sleep 2; done
+          node scripts/smoke.mjs "${APP_URL}" "${OPSDECK_ADMIN_EMAIL}" "${OPSDECK_ADMIN_PASSWORD}"
 
       - name: Dump logs on failure
         if: failure()
-        run: docker compose -f docker-compose.yml logs
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml logs
 
       - name: Tear down
         if: always()
-        run: docker compose -f docker-compose.yml down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml down -v

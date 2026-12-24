@@ -3,68 +3,43 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
-import {
-  LOCALES,
-  LOCALE_META,
-  translate,
-  type DictKey,
-  type Locale,
-} from "@/lib/dictionaries";
+import { translate, type Locale } from "@/lib/dictionaries";
 
 type I18nContextValue = {
   locale: Locale;
-  t: (key: DictKey | string, vars?: Record<string, string | number>) => string;
+  /** The signed-in user's zone. Every time on screen and in forms is in it. */
+  timeZone: string;
+  t: (key: string, vars?: Record<string, string | number>) => string;
   setLocale: (locale: Locale) => void;
-  switching: boolean;
-  locales: readonly Locale[];
-  meta: typeof LOCALE_META;
 };
 
 const I18nContext = createContext<I18nContextValue | null>(null);
 
-export function I18nProvider({
-  locale: initialLocale,
-  children,
-}: {
-  locale: Locale;
-  children: ReactNode;
-}) {
+export function I18nProvider({ locale, timeZone = "UTC", signedIn = true, children }: { locale: Locale; timeZone?: string; signedIn?: boolean; children: ReactNode }) {
   const router = useRouter();
-  const [locale, setLocaleState] = useState<Locale>(initialLocale);
-  const [switching, setSwitching] = useState(false);
+  const [current, setCurrent] = useState<Locale>(locale);
 
   const setLocale = useCallback(
     (next: Locale) => {
-      setSwitching(true);
-      document.cookie = `opsdeck_locale=${next}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
-      void api("/api/profile", { method: "PATCH", body: { locale: next } }).finally(() => {
-        setLocaleState(next);
-        router.refresh();
-        setTimeout(() => setSwitching(false), 450);
-      });
+      document.cookie = `opsdeck_locale=${next}; path=/; max-age=31536000; samesite=lax`;
+      document.documentElement.lang = next;
+      setCurrent(next);
+      // Before sign-in there is no profile to save to; the cookie is enough.
+      if (!signedIn) return;
+      void api("/api/profile", { method: "PATCH", body: { locale: next } }).finally(() => router.refresh());
     },
-    [router],
+    [router, signedIn],
   );
 
   const value = useMemo<I18nContextValue>(
-    () => ({
-      locale,
-      t: (key, vars) => translate(locale, key, vars),
-      setLocale,
-      switching,
-      locales: LOCALES,
-      meta: LOCALE_META,
-    }),
-    [locale, setLocale, switching],
+    () => ({ locale: current, timeZone, t: (key, vars) => translate(current, key, vars), setLocale }),
+    [current, timeZone, setLocale],
   );
-
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 export function useI18n() {
   const context = useContext(I18nContext);
-  if (!context) {
-    throw new Error("useI18n must be used inside <I18nProvider>");
-  }
+  if (!context) throw new Error("useI18n must be used inside <I18nProvider>");
   return context;
 }

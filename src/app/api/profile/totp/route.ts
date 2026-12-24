@@ -61,7 +61,7 @@ export const POST = withAuth(async ({ user, request }) => {
       verb: "enabled",
       entity: "user",
       entityId: user.id,
-      summary: `${user.name} turned on two-factor authentication`,
+      summary: "turned on two-factor authentication",
     });
 
     // Plaintext codes are returned exactly once — only the sha256 hashes are stored.
@@ -85,7 +85,7 @@ export const POST = withAuth(async ({ user, request }) => {
       verb: "disabled",
       entity: "user",
       entityId: user.id,
-      summary: `${user.name} turned off two-factor authentication`,
+      summary: "turned off two-factor authentication",
     });
 
     return json({ ok: true });
@@ -109,7 +109,7 @@ export const POST = withAuth(async ({ user, request }) => {
     verb: "regenerated",
     entity: "user",
     entityId: user.id,
-    summary: `${user.name} regenerated their 2FA recovery codes`,
+    summary: "regenerated their 2FA recovery codes",
   });
 
   return json({ ok: true, backupCodes });

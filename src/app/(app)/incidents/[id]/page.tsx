@@ -1,355 +1,219 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import {
-  ArrowLeft,
-  BookOpen,
-  ClipboardList,
-  Clock,
-  FileText,
-  Link2,
-  Paperclip,
-  Siren,
-  User,
-} from "lucide-react";
-import { Avatar, Chip, Panel, PanelHeader, PageHeader } from "@/components/ui";
-import { Elapsed } from "@/components/elapsed";
-import {
-  ActionItems,
-  IncidentAttachments,
-  IncidentEditForm,
-  IncidentGanttTimeline,
-  PostmortemEditor,
-  RelatedIncidents,
-  SeveritySwitcher,
-  StatusStepper,
-  UpdateComposer,
-} from "@/components/incident-console";
+import { BackLink } from "@/components/back-link";
+import { IncidentAttachments, IncidentEdit, IncidentStages, PostmortemEditor, RelatedIncidents, StatusStepper, UpdateComposer } from "@/components/incident-console";
 import { RunChecklist, RunLauncher } from "@/components/run-mode";
-import { canWrite, getCurrentUser } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
-import {
-  getIncident,
-  listIncidentOptions,
-  listRunbookOptions,
-  listServiceOptions,
-  listTeam,
-} from "@/lib/queries";
+import { SectionLink } from "@/components/section-link";
+import { TaskComposer } from "@/components/task-manager";
+import { Elapsed, Time } from "@/components/time";
+import { Avatar, Chip, Panel, PanelHeader } from "@/components/ui";
+import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
-import {
-  INCIDENT_STATUS,
-  SEVERITY,
-  durationBetween,
-  formatDateTime,
-  relativeTime,
-} from "@/lib/utils";
+import { listIncidentAlerts, listMemberOptions, listTasks } from "@/lib/ops/queries";
+import { getIncident, listIncidentOptions, listRunbookOptions, listServiceOptions } from "@/lib/queries";
+import { canWrite, hasPermission } from "@/lib/rbac";
+import { localizeRecord } from "@/lib/record-texts";
+import { sectionsFor } from "@/lib/settings";
+import { ALERT_STATUS, INCIDENT_STATUS, SEVERITY, cn } from "@/lib/utils";
 
 type Props = { params: Promise<{ id: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { id } = await params;
-  const data = await getIncident(Number(id));
-  return { title: data ? `${data.incident.ref} · ${data.incident.title}` : "Incident not found" };
+  await requireSection("incidents");
+  const id = Number((await params).id);
+  const data = Number.isInteger(id) ? await getIncident(id) : null;
+  return { title: data ? `${data.incident.ref} ${data.incident.title}` : undefined };
 }
 
-export const dynamic = "force-dynamic";
-
-export default async function IncidentDetailPage({ params }: Props) {
-  const { t } = await getI18n();
-  const { id } = await params;
-  const incidentId = Number(id);
-  if (!Number.isInteger(incidentId)) notFound();
-
-  const [user, data] = await Promise.all([getCurrentUser(), getIncident(incidentId)]);
+export default async function IncidentPage({ params }: Props) {
+  const id = Number((await params).id);
+  if (!Number.isInteger(id)) notFound();
+  const [{ t, locale }, user, data] = await Promise.all([getI18n(), requireSection("incidents"), getIncident(id)]);
   if (!data) notFound();
+  const open = await sectionsFor(user.role);
 
   const { incident } = data;
-  const editable = canWrite(user);
-  const canEditCore =
-    !!user && (hasPermission(user.role, "incident:edit-core") || user.id === incident.commanderId);
-  const openActions = data.actions.filter((a) => !a.done).length;
-
-  const [services, runbookOptions, team] = canEditCore
-    ? await Promise.all([listServiceOptions(), listRunbookOptions(), listTeam()])
-    : [[], [], []];
-  const incidentOptions = editable ? await listIncidentOptions(incident.id) : [];
-  const commanders = team
-    .filter((member) => member.active && member.role !== "viewer")
-    .map((member) => ({ id: member.id, name: member.name }));
+  const editable = canWrite(user, "incident:command");
+  const canEditCore = editable && (hasPermission(user.role, "incident:edit-core") || user.id === incident.commanderId);
+  const canRun = canWrite(user, "runbook:run");
+  const canTask = canWrite(user, "task:manage");
+  const [followUps, alerts, members, services, runbookOptions, incidentOptions] = await Promise.all([
+    listTasks({ incidentId: id }),
+    listIncidentAlerts(id),
+    listMemberOptions(),
+    canEditCore ? listServiceOptions() : [],
+    canEditCore ? listRunbookOptions() : [],
+    editable ? listIncidentOptions(id) : [],
+  ]);
+  const commanders = members.filter((member) => hasPermission(member.role, "incident:command"));
+  const running = data.activeRuns.some((run) => run.status === "running");
 
   return (
-    <div className="space-y-6">
-      <Link
-        href="/incidents"
-        className="inline-flex items-center gap-2 text-xs text-faint transition hover:text-muted"
-      >
-        <ArrowLeft size={13} /> All incidents
-      </Link>
+    <div className="space-y-4">
+      <BackLink href="/incidents">{t("inc.title")}</BackLink>
 
-      <div className="relative overflow-hidden rounded-[20px] border border-line bg-gradient-to-b from-surface-2 to-surface p-6">
-        <div className="pointer-events-none absolute inset-0 aurora opacity-40" />
-        <div className="relative space-y-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip className={SEVERITY[incident.severity].className} dot={SEVERITY[incident.severity].dot}>
-              {SEVERITY[incident.severity].label} · {SEVERITY[incident.severity].title}
-            </Chip>
-            <Chip className={INCIDENT_STATUS[incident.status].className} dot={INCIDENT_STATUS[incident.status].dot}>
-              {INCIDENT_STATUS[incident.status].label}
-            </Chip>
-            <span className="font-mono text-[11px] text-faint">{incident.ref}</span>
-          </div>
-
-          <PageHeader
-            title={incident.title}
-            description={incident.summary ?? undefined}
-            actions={
-              <div className="text-right">
-                <p className="label">Elapsed</p>
-                <p className="font-mono text-[26px] leading-none font-semibold text-accent tabular-nums">
-                  <Elapsed since={incident.detectedAt} until={incident.resolvedAt} />
-                </p>
-                <p className="mt-1.5 font-mono text-[10.5px] text-faint">
-                  detected {formatDateTime(incident.detectedAt)} UTC
-                  {incident.resolvedAt
-                    ? ` · resolved ${formatDateTime(incident.resolvedAt)} UTC`
-                    : ""}
-                </p>
-              </div>
-            }
-          />
-
-          {editable ? (
-            <div className="flex flex-col gap-4 border-t border-line/70 pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <StatusStepper incidentId={incident.id} current={incident.status} />
+      <Panel className="overflow-hidden">
+        <div className={cn("h-0.5", INCIDENT_STATUS[incident.status].dot)} />
+        <div className="space-y-5 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+            <div className="min-w-0 flex-1 basis-80">
               <div className="flex items-center gap-3">
-                <span className="label">Severity</span>
-                <SeveritySwitcher incidentId={incident.id} current={incident.severity} />
-                {canEditCore ? (
-                  <IncidentEditForm
-                    incidentId={incident.id}
-                    title={incident.title}
-                    severity={incident.severity}
-                    serviceId={incident.serviceId}
-                    commanderId={incident.commanderId}
-                    runbookId={incident.runbookId}
-                    detectedAt={incident.detectedAt}
-                    services={services.map((s) => ({ id: s.id, name: s.name }))}
-                    runbooks={runbookOptions}
-                    commanders={commanders.length ? commanders : [{ id: user!.id, name: user!.name }]}
-                  />
-                ) : null}
+                <Chip className={SEVERITY[incident.severity].className}>{SEVERITY[incident.severity].label}</Chip>
+                <span className="figure text-[14.5px] text-muted">{incident.ref}</span>
               </div>
+              <h1 className="mt-2 text-[clamp(20px,2.3vw,26px)]">{incident.title}</h1>
+              {incident.summary ? <p className="mt-2 max-w-[72ch] whitespace-pre-line text-[15px] text-muted">{incident.summary}</p> : null}
             </div>
-          ) : null}
-        </div>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-4">
-          <Panel className="overflow-hidden">
-            <PanelHeader
-              title="Response timeline"
-              subtitle={`${data.updates.length} updates · MTTA tracked from first response`}
-              icon={<Clock size={15} />}
-            />
-            <div className="border-b border-line/70 px-5 py-4">
-              <IncidentGanttTimeline
-                detectedAt={incident.detectedAt}
-                resolvedAt={incident.resolvedAt}
-                updates={data.updates.map((u) => ({ status: u.status, createdAt: u.createdAt }))}
-              />
-            </div>
-            <ol className="relative px-5 py-4">
-              {data.updates.length === 0 ? (
-                <li className="py-6 text-center text-[12.5px] text-faint">
-                  No updates yet — post the first one to start the clock.
-                </li>
+            <div className="flex items-start gap-4 max-sm:w-full max-sm:justify-between">
+              <div className="sm:text-right">
+                <Elapsed since={incident.detectedAt} until={incident.resolvedAt} className={cn("figure block text-[34px] leading-none", incident.status !== "resolved" && "text-danger")} />
+                <p className="mt-1 text-[13px] text-muted">
+                  {t("inc.detected")} <Time value={incident.detectedAt} />
+                  {incident.resolvedAt ? (
+                    <>
+                      , {t("inc.resolved")} <Time value={incident.resolvedAt} />
+                    </>
+                  ) : null}
+                </p>
+              </div>
+              {canEditCore ? (
+                <IncidentEdit
+                  incidentId={id}
+                  summary={incident.summary ?? ""}
+                  core={{ title: incident.title, severity: incident.severity, serviceId: incident.serviceId, commanderId: incident.commanderId, runbookId: incident.runbookId, detectedAt: incident.detectedAt.toISOString() }}
+                  services={services}
+                  runbooks={runbookOptions}
+                  commanders={commanders}
+                />
               ) : null}
-              {data.updates.map((update, index) => (
-                <li key={update.id} className="relative flex gap-4 pb-5 last:pb-0">
-                  <div className="relative flex flex-col items-center">
-                    <Avatar name={update.authorName} size={30} />
-                    {index < data.updates.length - 1 ? (
-                      <span className="mt-1 w-px flex-1 bg-line" />
-                    ) : null}
-                  </div>
-                  <div className="min-w-0 flex-1 rounded-2xl border border-line/80 bg-canvas-2/60 px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13px] font-semibold text-ink">
-                        {update.authorName ?? "system"}
-                      </span>
-                      {update.status ? (
-                        <Chip className={INCIDENT_STATUS[update.status].className}>
-                          {INCIDENT_STATUS[update.status].label}
-                        </Chip>
-                      ) : null}
-                      <span className="ml-auto font-mono text-[10.5px] text-faint">
-                        {relativeTime(update.createdAt)} · {formatDateTime(update.createdAt)}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-[13.5px] leading-relaxed whitespace-pre-wrap text-muted">
-                      {update.body}
+            </div>
+          </div>
+          {editable ? <StatusStepper incidentId={id} current={incident.status} /> : <Chip className={INCIDENT_STATUS[incident.status].className}>{t(`status.${incident.status}`)}</Chip>}
+        </div>
+      </Panel>
+
+      <div className="grid items-start gap-4 lg:grid-cols-[1fr_360px]">
+        <div className="min-w-0 space-y-4">
+          {data.activeRuns.map((run) => (
+            <RunChecklist key={run.id} run={run} title={run.runbookTitle} editable={canRun} />
+          ))}
+
+          <Panel as="section">
+            <PanelHeader title={t("inc.timeline")} />
+            <div className="border-b border-line px-4 py-3">
+              <IncidentStages detectedAt={incident.detectedAt} resolvedAt={incident.resolvedAt} updates={data.updates} />
+            </div>
+            {editable ? <UpdateComposer incidentId={id} currentStatus={incident.status} /> : null}
+            <ol className="divide-y divide-line">
+              {data.updates.map((update) => (
+                <li key={update.id} className="flex gap-3.5 px-4 py-3">
+                  <Avatar name={update.authorName} accent={update.authorAccent} size={30} />
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="text-[14px] font-semibold">{update.authorName ?? t("common.system")}</span>
+                      {update.status ? <span className={cn("text-[13px] font-medium", INCIDENT_STATUS[update.status].text)}>{t(`status.${update.status}`)}</span> : null}
+                      <Time value={update.createdAt} className="figure ml-auto text-[13px] text-muted" />
                     </p>
+                    <p className="mt-1 whitespace-pre-wrap text-[15px]">{localizeRecord(update.body, locale, t)}</p>
                   </div>
                 </li>
               ))}
+              {data.updates.length === 0 ? <li className="px-4 py-5 text-[14px] text-muted">{t("inc.noUpdates")}</li> : null}
             </ol>
-            {editable ? (
-              <UpdateComposer incidentId={incident.id} currentStatus={incident.status} />
-            ) : null}
           </Panel>
 
-          {data.activeRuns.map((run) => (
-            <div key={run.id} className="space-y-2">
-              <p className="label flex items-center gap-2">
-                <ClipboardList size={12} /> Guided run · {run.runbookTitle}
-              </p>
-              <RunChecklist
-                run={{
-                  id: run.id,
-                  status: run.status,
-                  steps: run.steps,
-                  startedAt: run.startedAt,
-                  startedByName: run.startedByName,
-                }}
-              />
-            </div>
-          ))}
-
-          <Panel className="overflow-hidden">
-            <PanelHeader
-              title="Postmortem"
-              subtitle={
-                incident.status === "resolved"
-                  ? `Closed in ${durationBetween(incident.detectedAt, incident.resolvedAt)}`
-                  : "Available while the incident is open — best written while context is fresh"
-              }
-              icon={<FileText size={15} />}
-            />
-            <PostmortemEditor
-              incidentId={incident.id}
-              rootCause={incident.rootCause ?? ""}
-              resolution={incident.resolution ?? ""}
-              impact={incident.impact ?? ""}
-            />
-          </Panel>
-
-          <Panel className="overflow-hidden">
-            <PanelHeader
-              title="Attachments"
-              subtitle={`${data.attachments.length} file(s)`}
-              icon={<Paperclip size={14} />}
-            />
-            <IncidentAttachments incidentId={incident.id} attachments={data.attachments} />
+          <Panel as="section">
+            <PanelHeader title={t("inc.postmortem")} />
+            <PostmortemEditor incidentId={id} editable={editable} rootCause={incident.rootCause ?? ""} resolution={incident.resolution ?? ""} impact={incident.impact ?? ""} />
           </Panel>
         </div>
 
         <aside className="space-y-4">
-          <Panel className="p-5">
-            <p className="label mb-4">Incident facts</p>
-            <dl className="space-y-4 text-[13px]">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="flex items-center gap-2 text-faint">
-                  <User size={13} /> Commander
-                </dt>
+          <Panel>
+            <dl className="divide-y divide-line text-[14px]">
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <dt className="label">{t("inc.commander")}</dt>
                 <dd className="flex items-center gap-2">
-                  <Avatar name={data.commanderName} size={22} />
-                  <span className="text-muted">{data.commanderName ?? "unassigned"}</span>
+                  {data.commanderName ? <Avatar name={data.commanderName} accent={data.commanderAccent} size={22} /> : null}
+                  {data.commanderName ?? t("inc.noCommander")}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-faint">Service</dt>
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <dt className="label">{t("common.service")}</dt>
                 <dd>
                   {data.serviceSlug ? (
-                    <Link href={`/services/${data.serviceSlug}`} className="text-accent link-underline">
+                    <SectionLink href={`/services/${data.serviceSlug}`} className="link">
                       {data.serviceName}
-                    </Link>
+                    </SectionLink>
                   ) : (
-                    <span className="text-faint">unassigned</span>
+                    t("inc.unassignedService")
                   )}
                 </dd>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-faint">Duration</dt>
-                <dd className="font-mono text-muted">
-                  {durationBetween(incident.detectedAt, incident.resolvedAt)}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-faint">Opened</dt>
-                <dd className="font-mono text-muted">{relativeTime(incident.createdAt)}</dd>
-              </div>
             </dl>
-            {incident.impact ? (
-              <p className="mt-4 rounded-xl border border-line bg-canvas-2/60 p-3 text-[12.5px] leading-relaxed text-muted">
-                {incident.impact}
-              </p>
-            ) : null}
           </Panel>
 
-          <Panel>
-            <PanelHeader
-              title="Attached runbook"
-              icon={<BookOpen size={14} />}
-              subtitle={data.runbookTitle ? "Execute as a guided checklist" : "None attached"}
-            />
-            <div className="p-5">
-              {data.runbookSlug && data.runbookTitle ? (
+          <Panel as="section">
+            <PanelHeader title={t("inc.attachedRunbook")} />
+            <div className="space-y-3 p-4">
+              {data.runbookSlug ? (
                 <>
-                  <Link
-                    href={`/runbooks/${data.runbookSlug}`}
-                    className="text-[13.5px] font-medium text-accent link-underline"
-                  >
+                  <SectionLink href={`/runbooks/${data.runbookSlug}`} className="link inline-block text-[15px]">
                     {data.runbookTitle}
-                  </Link>
-                  {editable ? (
-                    <div className="mt-3">
-                      <RunLauncher
-                        runbookId={incident.runbookId!}
-                        incidentId={incident.id}
-                        stepCount={99}
-                        label="Run against this incident"
-                      />
-                    </div>
-                  ) : null}
+                  </SectionLink>
+                  {canRun && !running && incident.status !== "resolved" ? <RunLauncher runbookId={incident.runbookId!} incidentId={id} label={t("inc.executeAgainst")} /> : null}
                 </>
               ) : (
-                <p className="text-[12.5px] leading-relaxed text-faint">
-                  Attach a runbook when declaring an incident, or link one from the incident
-                  details to execute its checklist here.
-                </p>
+                <p className="text-[14px] text-muted">{t("inc.runbookNone")}</p>
               )}
             </div>
           </Panel>
 
-          <Panel className="overflow-hidden">
-            <PanelHeader
-              title="Follow-up actions"
-              subtitle={openActions > 0 ? `${openActions} open` : "All clear"}
-              icon={<Siren size={14} />}
-            />
-            <ActionItems
-              incidentId={incident.id}
-              items={data.actions.map((a) => ({
-                id: a.id,
-                title: a.title,
-                owner: a.owner,
-                priority: a.priority,
-                dueDate: a.dueDate,
-                done: a.done,
-              }))}
-            />
+          {open.has("alerts") && alerts.length > 0 ? (
+            <Panel as="section">
+              <PanelHeader title={t("nav.alerts")} />
+              <ul className="divide-y divide-line">
+                {alerts.map((alert) => (
+                  <li key={alert.id}>
+                    <Link href={`/alerts?state=all&focus=${alert.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
+                      <span className="min-w-0 flex-1 text-[14px]">{alert.title}</span>
+                      <Chip className={ALERT_STATUS[alert.status]}>{t(`al.status.${alert.status}`)}</Chip>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
+
+          {open.has("tasks") ? (
+            <Panel as="section">
+              <PanelHeader title={t("inc.followUps")} />
+              {followUps.length === 0 ? <p className="px-4 py-3 text-[14px] text-muted">{t("inc.noFollowUps")}</p> : null}
+              <ul className="divide-y divide-line">
+                {followUps.map((task) => (
+                  <li key={task.id}>
+                    <Link href={`/tasks?open=${task.id}`} className="block px-4 py-2.5 hover:bg-surface-2">
+                      <span className={cn("block text-[14px]", task.status === "done" && "text-muted line-through")}>{task.title}</span>
+                      <span className="block text-[13px] text-muted">
+                        {task.ref}, {task.assigneeName ?? t("tk.unassigned")}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {canTask ? <TaskComposer defaults={{ kind: "followup", incidentId: id, serviceId: incident.serviceId }} members={members} /> : null}
+            </Panel>
+          ) : null}
+
+          <Panel as="section">
+            <PanelHeader title={t("inc.attachments")} />
+            <IncidentAttachments incidentId={id} editable={editable} attachments={data.attachments} />
           </Panel>
 
-          <Panel className="overflow-hidden">
-            <PanelHeader title="Related incidents" icon={<Link2 size={14} />} />
-            <RelatedIncidents
-              incidentId={incident.id}
-              duplicateOf={data.duplicateOf}
-              duplicates={data.duplicates}
-              links={data.links}
-              options={incidentOptions}
-            />
+          <Panel as="section">
+            <PanelHeader title={t("inc.related")} />
+            <RelatedIncidents incidentId={id} editable={editable} duplicateOf={data.duplicateOf} duplicates={data.duplicates} links={data.links} options={incidentOptions} />
           </Panel>
         </aside>
       </div>

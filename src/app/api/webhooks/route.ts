@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { webhooks } from "@/db/schema";
-import { apiError, json, readBody, withAuth, withWriter } from "@/lib/api";
+import { apiError, json, readBody, withPermission } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
 import { newToken } from "@/lib/security";
 import { WEBHOOK_EVENTS } from "@/lib/webhooks";
@@ -9,16 +9,17 @@ import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
+const targetUrl = z.string().url().regex(/^https?:\/\//i, "Must be an http(s) link").max(500);
+
 const webhookInput = z.object({
   name: z.string().min(2).max(80),
-  url: z.string().url().refine((url) => /^https?:\/\//i.test(url), "http(s) URL required"),
+  url: targetUrl,
   secret: z.string().min(16).max(200).optional(),
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1),
   active: z.boolean().default(true),
 });
 
-export const GET = withAuth(async ({ user }) => {
-  if (user.role !== "admin") return apiError("Admin role required", 403);
+export const GET = withPermission("integrations:manage", async () => {
   const rows = await db.select().from(webhooks).orderBy(desc(webhooks.createdAt));
   return json({
     webhooks: rows.map((row) => ({
@@ -28,8 +29,7 @@ export const GET = withAuth(async ({ user }) => {
   });
 });
 
-export const POST = withWriter(async ({ user, request }) => {
-  if (user.role !== "admin") return apiError("Admin role required", 403);
+export const POST = withPermission("integrations:manage", async ({ user, request }) => {
   const input = await readBody(request, webhookInput);
 
   const [created] = await db
@@ -57,15 +57,16 @@ export const POST = withWriter(async ({ user, request }) => {
     {
       webhook: {
         ...created,
-        secret: created.secret ? `${created.secret.slice(0, 4)}••••${created.secret.slice(-4)}` : null,
+        // Shown once: the receiver needs it to verify signatures, and every
+        // later read returns a mask.
+        secret: created.secret,
       },
     },
     201,
   );
 });
 
-export const PUT = withWriter(async ({ user, request }) => {
-  if (user.role !== "admin") return apiError("Admin role required", 403);
+export const PUT = withPermission("integrations:manage", async ({ user, request }) => {
   const input = await readBody(
     request,
     z.object({
@@ -73,7 +74,7 @@ export const PUT = withWriter(async ({ user, request }) => {
       active: z.boolean().optional(),
       events: z.array(z.enum(WEBHOOK_EVENTS)).min(1).optional(),
       name: z.string().min(2).max(80).optional(),
-      url: z.string().url().optional(),
+      url: targetUrl.optional(),
     }),
   );
 
@@ -91,5 +92,6 @@ export const PUT = withWriter(async ({ user, request }) => {
     .where(eq(webhooks.id, input.id))
     .returning();
 
-  return json({ webhook: { ...updated, secret: "hidden" } });
+  await logActivity({ actorId: user.id, actorName: user.name, verb: "updated", entity: "webhook", entityId: updated.id, summary: `updated webhook “${updated.name}”` });
+  return json({ webhook: { ...updated, secret: null } });
 });

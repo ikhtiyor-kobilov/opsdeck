@@ -1,47 +1,47 @@
 import type { ReactNode } from "react";
-import { redirect } from "next/navigation";
-import { sql } from "drizzle-orm";
-import { db } from "@/db";
+import { cookies } from "next/headers";
 import { AppShell } from "@/components/shell";
-import { getCurrentUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { ensureBootstrap } from "@/lib/bootstrap";
-import { resolveLocale } from "@/lib/i18n";
-import { listNotifications } from "@/lib/notifications";
-import { hasPermission } from "@/lib/rbac";
+import { resolveLocale, translate } from "@/lib/i18n";
+import { getPulse } from "@/lib/ops/queries";
+import { ADMIN_PERMISSIONS, hasPermission } from "@/lib/rbac";
+import { openSections } from "@/lib/sections";
+import { getSettings } from "@/lib/settings";
+import { SIDEBAR_COOKIE, THEME_COOKIE, isTheme } from "@/lib/theme";
 
 export const dynamic = "force-dynamic";
 
-async function getNavCounts() {
-  const result = await db.execute(sql`
-    select
-      count(*) filter (where status <> 'resolved')::int as open_total,
-      count(*) filter (where severity = 'sev1' and status <> 'resolved')::int as sev1_total
-    from incidents
-  `);
-  const row = (result.rows as { open_total: number; sev1_total: number }[])[0];
-  return { openTotal: Number(row?.open_total ?? 0), sev1Total: Number(row?.sev1_total ?? 0) };
-}
-
 export default async function AppLayout({ children }: { children: ReactNode }) {
   await ensureBootstrap();
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  const user = await requireUser();
 
-  const [counts, notifications, locale] = await Promise.all([
-    getNavCounts(),
-    listNotifications(user.id, 1),
-    resolveLocale(),
-  ]);
-
+  const [locale, jar, settings] = await Promise.all([resolveLocale(), cookies(), getSettings()]);
+  const open = openSections(settings.sections, user.role);
+  const pulse = await getPulse(user.id, new Set(open));
+  const theme = jar.get(THEME_COOKIE)?.value;
   return (
     <AppShell
       user={user}
+      roleLabel={translate(locale, `role.${user.role}`)}
       locale={locale}
-      openIncidents={counts.openTotal}
-      sev1={counts.sev1Total}
-      unread={notifications.unread}
-      canManageTeam={hasPermission(user.role, "team:manage")}
-      canManageIntegrations={hasPermission(user.role, "integrations:manage")}
+      pulse={pulse}
+      theme={isTheme(theme) ? theme : "night"}
+      collapsed={jar.get(SIDEBAR_COOKIE)?.value === "compact"}
+      statusPage={settings.statusPagePublic}
+      effects={user.preferences.effects ?? settings.effects}
+      workspaceName={settings.workspaceName}
+      open={open}
+      can={{
+        approve: hasPermission(user.role, "change:approve"),
+        admin: ADMIN_PERMISSIONS.some((permission) => hasPermission(user.role, permission)),
+        incident: hasPermission(user.role, "incident:command"),
+        note: hasPermission(user.role, "note:write"),
+        task: hasPermission(user.role, "task:manage"),
+        document: hasPermission(user.role, "document:write"),
+        sheet: hasPermission(user.role, "sheet:write"),
+        runbook: hasPermission(user.role, "content:write"),
+      }}
     >
       {children}
     </AppShell>

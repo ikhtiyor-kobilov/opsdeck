@@ -1,14 +1,17 @@
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { TRACKS } from "@/lib/ops/options";
+import { like, oneOf } from "@/lib/sql";
 import {
-  actionItems,
   activityLog,
   incidentAttachments,
+  incidentSeverityEnum,
+  incidentStatusEnum,
+  runbookStatusEnum,
   incidentLinks,
   incidentUpdates,
   incidents,
   reminders,
-  oncallShifts,
   runbookRevisions,
   runbooks,
   runs,
@@ -26,152 +29,22 @@ const incidentCard = {
 
 export const OPEN_STATUSES = ["open", "investigating", "identified", "monitoring"] as const;
 
-const TREND_DAY_OPTIONS = [7, 14, 30, 90] as const;
-export type TrendDays = (typeof TREND_DAY_OPTIONS)[number];
-
-export function isTrendDays(value: unknown): value is TrendDays {
-  return TREND_DAY_OPTIONS.includes(value as TrendDays);
-}
-
-export async function getDashboard(trendDays: TrendDays = 14) {
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-
-  const [openIncidents, serviceRows, activity, oncallNow, trendResult, metricResult, mttaResult, runRows] =
-    await Promise.all([
-      db
-        .select({
-          id: incidents.id,
-          ref: incidents.ref,
-          title: incidents.title,
-          severity: incidents.severity,
-          status: incidents.status,
-          detectedAt: incidents.detectedAt,
-          resolvedAt: incidents.resolvedAt,
-          commanderName: users.name,
-          serviceName: services.name,
-          serviceSlug: services.slug,
-        })
-        .from(incidents)
-        .leftJoin(users, eq(users.id, incidents.commanderId))
-        .leftJoin(services, eq(services.id, incidents.serviceId))
-        .where(inArray(incidents.status, [...OPEN_STATUSES]))
-        .orderBy(incidents.severity, desc(incidents.detectedAt))
-        .limit(8),
-      db.select().from(services).orderBy(services.tier, services.name),
-      db.select().from(activityLog).orderBy(desc(activityLog.createdAt)).limit(12),
-      db
-        .select({
-          id: oncallShifts.id,
-          rotation: oncallShifts.rotation,
-          startsAt: oncallShifts.startsAt,
-          endsAt: oncallShifts.endsAt,
-          userName: users.name,
-          userAccent: users.accent,
-          serviceName: services.name,
-        })
-        .from(oncallShifts)
-        .innerJoin(users, eq(users.id, oncallShifts.userId))
-        .leftJoin(services, eq(services.id, oncallShifts.serviceId))
-        .where(and(sql`${oncallShifts.startsAt} <= now()`, sql`${oncallShifts.endsAt} >= now()`))
-        .orderBy(oncallShifts.startsAt)
-        .limit(4),
-      db.execute(sql`
-        select to_char(d.day, 'YYYY-MM-DD') as day,
-               count(i.id)::int as total,
-               count(i.id) filter (where i.severity in ('sev1','sev2'))::int as major
-        from generate_series(
-          current_date - ((${trendDays}::int - 1) * interval '1 day'),
-          current_date,
-          interval '1 day'
-        ) as d(day)
-        left join incidents i on date_trunc('day', i.detected_at) = d.day
-        group by d.day
-        order by d.day
-      `),
-      db.execute(sql`
-        select
-          count(*) filter (where i.status <> 'resolved')::int as open_total,
-          count(*) filter (where i.severity = 'sev1' and i.status <> 'resolved')::int as sev1_total,
-          count(*) filter (where i.detected_at >= ${since})::int as total_30d,
-          coalesce(avg(extract(epoch from (i.resolved_at - i.detected_at)))
-            filter (where i.resolved_at is not null and i.resolved_at >= ${since}), 0)::float as mttr_seconds,
-          (select count(*)::int from runbooks where status = 'published') as runbooks_published,
-          (select count(*)::int from services) as services_total
-        from incidents i
-      `),
-      db.execute(sql`
-        select coalesce(avg(seconds), 0)::float as mtta_seconds
-        from (
-          select (extract(epoch from (min(u.created_at) - i.detected_at))) as seconds
-          from incidents i
-          join incident_updates u on u.incident_id = i.id
-          where i.detected_at >= ${since}
-          group by i.id
-        ) per_incident
-      `),
-      db
-        .select({
-          id: runs.id,
-          status: runs.status,
-          startedAt: runs.startedAt,
-          startedByName: runs.startedByName,
-          runbookTitle: runbooks.title,
-          runbookSlug: runbooks.slug,
-        })
-        .from(runs)
-        .innerJoin(runbooks, eq(runbooks.id, runs.runbookId))
-        .orderBy(desc(runs.startedAt))
-        .limit(6),
-    ]);
-
-  const trend = (trendResult.rows as { day: string; total: number; major: number }[]).map((r) => ({
-    day: r.day,
-    total: Number(r.total),
-    major: Number(r.major),
-  }));
-
-  const m = (metricResult.rows as Record<string, unknown>[])[0] ?? {};
-  const mttaRow = (mttaResult.rows as { mtta_seconds: number }[])[0];
-
-  return {
-    openIncidents,
-    services: serviceRows,
-    activity,
-    oncallNow,
-    trend,
-    trendDays,
-    runRows,
-    metrics: {
-      openTotal: Number(m.open_total ?? 0),
-      sev1Total: Number(m.sev1_total ?? 0),
-      total30d: Number(m.total_30d ?? 0),
-      mttrSeconds: Number(m.mttr_seconds ?? 0),
-      mttaSeconds: Number(mttaRow?.mtta_seconds ?? 0),
-      runbooksPublished: Number(m.runbooks_published ?? 0),
-      servicesTotal: Number(m.services_total ?? 0),
-    },
-  };
-}
-
 export async function listRunbooks(params: {
   q?: string;
   service?: string;
   status?: string;
   tag?: string;
+  track?: string;
 }) {
   const filters = [];
-  if (params.q) {
-    filters.push(
-      or(
-        sql`${runbooks.title} ilike ${"%" + params.q + "%"}`,
-        sql`${runbooks.summary} ilike ${"%" + params.q + "%"}`,
-        sql`${runbooks.body} ilike ${`%${params.q}%`}`,
-      ),
-    );
+  const track = oneOf(params.track, TRACKS);
+  if (track) filters.push(eq(runbooks.track, track));
+  if (params.q?.trim()) {
+    const term = like(params.q);
+    filters.push(or(ilike(runbooks.title, term), ilike(runbooks.summary, term), ilike(runbooks.body, term)));
   }
-  if (params.status && params.status !== "all") {
-    filters.push(eq(runbooks.status, params.status as "draft" | "published" | "deprecated"));
-  }
+  const status = oneOf(params.status, runbookStatusEnum.enumValues);
+  if (status) filters.push(eq(runbooks.status, status));
   if (params.service && params.service !== "all") {
     filters.push(eq(services.slug, params.service));
   }
@@ -186,6 +59,7 @@ export async function listRunbooks(params: {
       title: runbooks.title,
       summary: runbooks.summary,
       category: runbooks.category,
+      track: runbooks.track,
       tags: runbooks.tags,
       status: runbooks.status,
       version: runbooks.version,
@@ -262,17 +136,13 @@ export async function getRunbook(slug: string) {
 export async function listIncidents(params: { status?: string; severity?: string; q?: string }) {
   const filters = [];
   if (params.status === "open") filters.push(inArray(incidents.status, [...OPEN_STATUSES]));
-  else if (params.status && params.status !== "all")
-    filters.push(eq(incidents.status, params.status as "open"));
-  if (params.severity && params.severity !== "all")
-    filters.push(eq(incidents.severity, params.severity as "sev1"));
-  if (params.q)
-    filters.push(
-      or(
-        sql`${incidents.title} ilike ${"%" + params.q + "%"}`,
-        sql`${incidents.ref} ilike ${"%" + params.q + "%"}`,
-      ),
-    );
+  else {
+    const status = oneOf(params.status, incidentStatusEnum.enumValues);
+    if (status) filters.push(eq(incidents.status, status));
+  }
+  const severity = oneOf(params.severity, incidentSeverityEnum.enumValues);
+  if (severity) filters.push(eq(incidents.severity, severity));
+  if (params.q?.trim()) filters.push(or(ilike(incidents.title, like(params.q)), ilike(incidents.ref, like(params.q))));
 
   return db
     .select({
@@ -302,6 +172,7 @@ export async function getIncident(id: number) {
     .select({
       incident: incidents,
       commanderName: users.name,
+      commanderAccent: users.accent,
       serviceName: services.name,
       serviceSlug: services.slug,
       runbookTitle: runbooks.title,
@@ -315,18 +186,14 @@ export async function getIncident(id: number) {
     .limit(1);
   const row = rows[0];
   if (!row) return null;
-  const [updates, actions, activeRuns, duplicateOfRow, duplicates, linksOut, linksIn, attachments] =
+  const [updates, activeRuns, duplicateOfRow, duplicates, linksOut, linksIn, attachments] =
     await Promise.all([
     db
-      .select()
+      .select({ ...getTableColumns(incidentUpdates), authorAccent: users.accent })
       .from(incidentUpdates)
+      .leftJoin(users, eq(users.id, incidentUpdates.authorId))
       .where(eq(incidentUpdates.incidentId, id))
       .orderBy(desc(incidentUpdates.createdAt)),
-    db
-      .select()
-      .from(actionItems)
-      .where(eq(actionItems.incidentId, id))
-      .orderBy(actionItems.done, desc(actionItems.createdAt)),
     db
       .select({
         id: runs.id,
@@ -373,7 +240,6 @@ export async function getIncident(id: number) {
   return {
     ...row,
     updates,
-    actions,
     activeRuns,
     duplicateOf: duplicateOfRow[0] ?? null,
     duplicates,
@@ -391,13 +257,18 @@ export async function listIncidentOptions(excludeId: number) {
     .limit(50);
 }
 
+/*
+ * In a query on one table Drizzle writes a column as "id", without the table.
+ * Inside a sub-select that name belongs to the inner table, so the outer row has
+ * to be named in full: ${services}.id.
+ */
 export async function listServicesWithHealth() {
   return db
     .select({
       service: services,
-      runbookCount: sql<number>`(select count(*) from runbooks r where r.service_id = ${services.id})`,
-      openIncidents: sql<number>`(select count(*) from incidents i where i.service_id = ${services.id} and i.status <> 'resolved')`,
-      incident30d: sql<number>`(select count(*) from incidents i where i.service_id = ${services.id} and i.detected_at > now() - interval '30 days')`,
+      runbookCount: sql<number>`(select count(*)::int from runbooks r where r.service_id = ${services}.id and r.status = 'published')`,
+      openIncidents: sql<number>`(select count(*)::int from incidents i where i.service_id = ${services}.id and i.status <> 'resolved')`,
+      liveAlerts: sql<number>`(select count(*)::int from alerts a where a.service_id = ${services}.id and a.status in ('firing', 'acknowledged'))`,
     })
     .from(services)
     .orderBy(services.tier, services.name);
@@ -411,7 +282,7 @@ export async function getService(slug: string) {
     .limit(1);
   const service = rows[0];
   if (!service) return null;
-  const [books, incs, shifts] = await Promise.all([
+  const [books, incs] = await Promise.all([
     db
       .select({
         id: runbooks.id,
@@ -430,63 +301,31 @@ export async function getService(slug: string) {
       .where(eq(incidents.serviceId, service.id))
       .orderBy(desc(incidents.detectedAt))
       .limit(10),
-    db
-      .select({
-        id: oncallShifts.id,
-        rotation: oncallShifts.rotation,
-        startsAt: oncallShifts.startsAt,
-        endsAt: oncallShifts.endsAt,
-        userName: users.name,
-      })
-      .from(oncallShifts)
-      .innerJoin(users, eq(users.id, oncallShifts.userId))
-      .where(eq(oncallShifts.serviceId, service.id))
-      .orderBy(oncallShifts.startsAt)
-      .limit(10),
   ]);
-  return { service, runbooks: books, incidents: incs, shifts };
+  return { service, runbooks: books, incidents: incs };
 }
 
-export async function listOncall() {
-  const [current, upcoming] = await Promise.all([
-    db
-      .select({
-        id: oncallShifts.id,
-        rotation: oncallShifts.rotation,
-        startsAt: oncallShifts.startsAt,
-        endsAt: oncallShifts.endsAt,
-        userName: users.name,
-        userAccent: users.accent,
-        userTeam: users.team,
-        serviceName: services.name,
-      })
-      .from(oncallShifts)
-      .innerJoin(users, eq(users.id, oncallShifts.userId))
-      .leftJoin(services, eq(services.id, oncallShifts.serviceId))
-      .where(and(sql`${oncallShifts.startsAt} <= now()`, sql`${oncallShifts.endsAt} >= now()`))
-      .orderBy(oncallShifts.startsAt),
-    db
-      .select({
-        id: oncallShifts.id,
-        rotation: oncallShifts.rotation,
-        startsAt: oncallShifts.startsAt,
-        endsAt: oncallShifts.endsAt,
-        userName: users.name,
-        userAccent: users.accent,
-        serviceName: services.name,
-      })
-      .from(oncallShifts)
-      .innerJoin(users, eq(users.id, oncallShifts.userId))
-      .leftJoin(services, eq(services.id, oncallShifts.serviceId))
-      .where(sql`${oncallShifts.startsAt} > now()`)
-      .orderBy(oncallShifts.startsAt)
-      .limit(24),
-  ]);
-  return { current, upcoming };
-}
+const ACTIVITY_PAGE = 100;
 
-export async function listActivity(limit = 60) {
-  return db.select().from(activityLog).orderBy(desc(activityLog.createdAt)).limit(limit);
+/** One page of the audit trail, newest first. `before` is the id the previous page ended on. */
+export async function listActivity(params: { q?: string; actor?: string; entity?: string; before?: string }) {
+  const before = Number(params.before);
+  const actorId = Number(params.actor);
+  const rows = await db
+    .select({ entry: activityLog, accent: users.accent })
+    .from(activityLog)
+    .leftJoin(users, eq(users.id, activityLog.actorId))
+    .where(
+      and(
+        params.q ? or(ilike(activityLog.summary, like(params.q)), ilike(activityLog.actorName, like(params.q))) : undefined,
+        params.actor === "system" ? isNull(activityLog.actorId) : Number.isInteger(actorId) && actorId > 0 ? eq(activityLog.actorId, actorId) : undefined,
+        params.entity ? eq(activityLog.entity, params.entity) : undefined,
+        Number.isInteger(before) && before > 0 ? lt(activityLog.id, before) : undefined,
+      ),
+    )
+    .orderBy(desc(activityLog.id))
+    .limit(ACTIVITY_PAGE + 1);
+  return { rows: rows.slice(0, ACTIVITY_PAGE), next: rows.length > ACTIVITY_PAGE ? rows[ACTIVITY_PAGE - 1]!.entry.id : null };
 }
 
 export async function listReminders(userId: number) {
@@ -558,42 +397,7 @@ export async function listRunbookOptions() {
     .orderBy(runbooks.title);
 }
 
-export async function globalSearch(q: string) {
-  if (!q || q.trim().length < 2) return { runbooks: [], incidents: [], services: [] };
-  const term = `%${q.trim()}%`;
-  const [books, incs, svcs] = await Promise.all([
-    db
-      .select({ slug: runbooks.slug, title: runbooks.title, category: runbooks.category })
-      .from(runbooks)
-      .where(or(sql`${runbooks.title} ilike ${term}`, sql`${runbooks.body} ilike ${term}`))
-      .limit(5),
-    db
-      .select({ id: incidents.id, ref: incidents.ref, title: incidents.title, status: incidents.status })
-      .from(incidents)
-      .where(or(sql`${incidents.title} ilike ${term}`, sql`${incidents.ref} ilike ${term}`))
-      .limit(5),
-    db
-      .select({ slug: services.slug, name: services.name, status: services.status })
-      .from(services)
-      .where(sql`${services.name} ilike ${term}`)
-      .limit(5),
-  ]);
-  return { runbooks: books, incidents: incs, services: svcs };
-}
-
-export async function recentRunbookRuns(limit = 5) {
-  return db
-    .select({
-      id: runs.id,
-      status: runs.status,
-      startedAt: runs.startedAt,
-      runbookTitle: runbooks.title,
-      runbookSlug: runbooks.slug,
-      startedByName: runs.startedByName,
-    })
-    .from(runs)
-    .innerJoin(runbooks, eq(runbooks.id, runs.runbookId))
-    .where(gte(runs.startedAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)))
-    .orderBy(desc(runs.startedAt))
-    .limit(limit);
+export async function listRunbookCategories() {
+  const rows = await db.selectDistinct({ category: runbooks.category }).from(runbooks).orderBy(runbooks.category);
+  return rows.map((row) => row.category);
 }

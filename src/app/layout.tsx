@@ -1,41 +1,45 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import "@fontsource-variable/inter";
-import "@fontsource-variable/jetbrains-mono";
+import { cookies } from "next/headers";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./globals.css";
+import { resolveLocale } from "@/lib/i18n";
+import { DENSITIES, EFFECTS } from "@/lib/preferences";
+import { getSettings } from "@/lib/settings";
+import { DENSITY_COOKIE, EFFECTS_COOKIE, THEME_SCRIPT } from "@/lib/theme";
 
-const appUrl = process.env.APP_URL ?? "http://localhost:3000";
-
-export const metadata: Metadata = {
-  metadataBase: new URL(appUrl),
-  title: {
-    default: "OpsDeckBook — self-hosted incident & runbook console",
-    template: "%s · OpsDeckBook",
-  },
-  description:
-    "Self-hosted, Dockerized operations console: runbooks, incident command, service health, on-call rotations and audit trail in one place.",
-  applicationName: "OpsDeckBook",
-  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
-  keywords: ["runbook", "incident response", "on-call", "SRE", "self-hosted", "opsdeckbook"],
-  authors: [{ name: "OpsDeckBook" }],
-  openGraph: {
-    title: "OpsDeckBook",
-    description: "Self-hosted incident & runbook console for engineering teams.",
-    type: "website",
-  },
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { workspaceName } = await getSettings();
+  const name = workspaceName || "OpsDeckBook";
+  return {
+    metadataBase: new URL(process.env.APP_URL ?? "http://localhost:3000"),
+    title: { default: name, template: `%s | ${name}` },
+    description: "Tasks, notes, runbooks and documentation for DevOps, SRE and system administrators.",
+    applicationName: "OpsDeckBook",
+    icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
+    manifest: "/manifest.webmanifest",
+    robots: { index: false, follow: false },
+  };
+}
 
 export const viewport: Viewport = {
-  themeColor: "#05070e",
+  themeColor: "#0b0d10",
   width: "device-width",
   initialScale: 1,
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const [locale, jar, settings] = await Promise.all([resolveLocale(), cookies(), getSettings()]);
+  // The cookies mirror the account's preferences, so the first paint already has them.
+  const effects = EFFECTS.find((value) => value === jar.get(EFFECTS_COOKIE)?.value) ?? settings.effects;
+  const density = DENSITIES.find((value) => value === jar.get(DENSITY_COOKIE)?.value) ?? DENSITIES[0];
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className="min-h-dvh bg-canvas text-ink antialiased">{children}</body>
+    <html lang={locale} data-effects={effects} data-density={density} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body className="min-h-dvh bg-canvas text-ink">{children}</body>
     </html>
   );
 }

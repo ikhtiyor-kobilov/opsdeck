@@ -30,7 +30,3 @@ export async function getI18n(): Promise<{ locale: Locale; t: Translator }> {
   const locale = await resolveLocale();
   return { locale, t: (key, vars) => translate(locale, key, vars) };
 }
-
-export function makeTranslator(locale: Locale): Translator {
-  return (key, vars) => translate(locale, key, vars);
-}

@@ -1,13 +1,8 @@
-import { timingSafeEqual } from "node:crypto";
-import { handleTelegramUpdate, type TelegramUpdate } from "@/lib/telegram";
+import type { TelegramUpdate } from "@/lib/telegram";
+import { handleTelegramUpdate } from "@/lib/telegram-bot";
+import { createLogger, serializeError } from "@/lib/logger";
+import { secretsMatch } from "@/lib/security";
 import { getSettings } from "@/lib/settings";
-
-function safeEqual(a: string, b: string) {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
-}
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +21,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Webhook not configured" }, { status: 404 });
   }
   const provided = request.headers.get("x-telegram-bot-api-secret-token");
-  if (!provided || !safeEqual(provided, secret)) {
+  if (!secretsMatch(provided, secret)) {
     return Response.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
@@ -37,6 +32,14 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Invalid payload" }, { status: 400 });
   }
 
-  const result = await handleTelegramUpdate(update);
-  return Response.json({ ok: result.ok }, { status: result.ok ? 200 : 200 });
+  // Always 200 once authenticated: Telegram redelivers anything else, and a
+  // command that failed once must not be replayed for a day.
+  const ok = await handleTelegramUpdate(update).then(
+    (result) => result.ok,
+    (error) => {
+      createLogger("telegram").error("update failed", { err: serializeError(error) });
+      return false;
+    },
+  );
+  return Response.json({ ok });
 }

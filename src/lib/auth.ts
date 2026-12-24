@@ -1,8 +1,15 @@
 import { randomBytes, createHash, scryptSync, timingSafeEqual } from "node:crypto";
+import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { and, eq, gt } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
-import { activityLog, sessions, users, type User } from "@/db/schema";
+import { activityLog, apiTokens, loginChallenges, sessions, users, type User } from "@/db/schema";
+import { readPreferences, type Preferences } from "@/lib/preferences";
+import { getMatrix } from "@/lib/rbac";
+import { clientIpFrom } from "@/lib/request-ip";
+import type { SectionKey } from "@/lib/sections";
+import { sectionsFor } from "@/lib/settings";
 
 export const SESSION_COOKIE = "opsdeck_session";
 const SESSION_TTL_DAYS = 14;
@@ -60,7 +67,8 @@ export async function createSession(userId: number) {
     userId,
     expiresAt,
     userAgent: hdrs.get("user-agent")?.slice(0, 250) ?? null,
-    ip: (hdrs.get("x-forwarded-for") ?? "").split(",")[0]?.trim() || null,
+    ip: clientIpFrom(hdrs),
+    lastActiveAt: new Date(),
   });
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
@@ -84,32 +92,25 @@ export async function destroySession() {
 
 export type SessionUser = Pick<
   User,
-  "id" | "email" | "name" | "role" | "team" | "accent" | "timezone" | "locale" | "telegramChatId"
->;
+  "id" | "email" | "name" | "role" | "team" | "accent" | "timezone" | "locale" | "telegramChatId" | "mustChangePassword"
+> & { preferences: Preferences };
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
-  const rows = await db
-    .select({
-      id: users.id,
-      email: users.email,
-      name: users.name,
-      role: users.role,
-      team: users.team,
-      accent: users.accent,
-      timezone: users.timezone,
-      locale: users.locale,
-      telegramChatId: users.telegramChatId,
-      active: users.active,
-    })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, hashToken(token)), gt(sessions.expiresAt, new Date())))
-    .limit(1);
-  const row = rows[0];
-  if (!row || !row.active) return null;
+const sessionUserColumns = {
+  id: users.id,
+  email: users.email,
+  name: users.name,
+  role: users.role,
+  team: users.team,
+  accent: users.accent,
+  timezone: users.timezone,
+  locale: users.locale,
+  telegramChatId: users.telegramChatId,
+  mustChangePassword: users.mustChangePassword,
+  preferences: users.preferences,
+  active: users.active,
+};
+
+function toSessionUser(row: Omit<SessionUser, "preferences"> & { active: boolean; preferences: Partial<Preferences> }): SessionUser {
   return {
     id: row.id,
     email: row.email,
@@ -120,74 +121,181 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     timezone: row.timezone,
     locale: row.locale,
     telegramChatId: row.telegramChatId,
+    mustChangePassword: row.mustChangePassword,
+    preferences: readPreferences(row.preferences),
   };
+}
+
+/**
+ * Idle timeout in minutes (default 12h ≈ one working day). A session that has
+ * seen no authenticated request for this long is rejected even though its
+ * absolute 14-day expiry has not passed — protects shared NOC workstations.
+ * SESSION_IDLE_MINUTES=0 disables it.
+ */
+export function sessionIdleMinutes(raw = process.env.SESSION_IDLE_MINUTES) {
+  if (raw === undefined || raw === "") return 720;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : 720;
+}
+
+export function isSessionIdle(lastActiveAt: Date | null, createdAt: Date, now = Date.now(), idleMinutes = sessionIdleMinutes()) {
+  if (idleMinutes === 0) return false;
+  const reference = (lastActiveAt ?? createdAt).getTime();
+  return now - reference > idleMinutes * 60_000;
+}
+
+// Writing last_active_at on every request would turn reads into writes; one
+// touch per session per minute is plenty for a timeout measured in hours.
+const TOUCH_INTERVAL_MS = 60_000;
+
+/** Prefix that identifies a personal API token in `Authorization: Bearer …`. */
+export const API_TOKEN_PREFIX = "odk_";
+
+export function generateApiToken() {
+  const token = `${API_TOKEN_PREFIX}${randomBytes(24).toString("base64url")}`;
+  return { token, prefix: token.slice(0, 10), hash: hashToken(token) };
+}
+
+export type AuthContext = { user: SessionUser; via: "session" | "token"; readOnly: boolean };
+
+async function userFromApiToken(token: string): Promise<AuthContext | null> {
+  const rows = await db
+    .select({ ...sessionUserColumns, tokenId: apiTokens.id, readOnly: apiTokens.readOnly, lastUsedAt: apiTokens.lastUsedAt })
+    .from(apiTokens)
+    .innerJoin(users, eq(users.id, apiTokens.userId))
+    .where(
+      and(
+        eq(apiTokens.tokenHash, hashToken(token)),
+        isNull(apiTokens.revokedAt),
+        or(isNull(apiTokens.expiresAt), gt(apiTokens.expiresAt, new Date())),
+      ),
+    )
+    .limit(1);
+  const row = rows[0];
+  if (!row || !row.active) return null;
+  if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > TOUCH_INTERVAL_MS) {
+    await db.update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, row.tokenId));
+  }
+  return { user: toSessionUser(row), via: "token", readOnly: row.readOnly };
+}
+
+/**
+ * Resolves the caller: `Authorization: Bearer odk_…` (scripts, CI, bots)
+ * first, then the session cookie (browser). Looked up once per page render.
+ */
+export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
+  // Permission checks read this cache synchronously; refreshing it here makes
+  // a change made on one replica reach the others within the cache TTL.
+  await getMatrix();
+
+  const hdrs = await headers();
+  const authorization = hdrs.get("authorization");
+  if (authorization?.toLowerCase().startsWith("bearer ")) {
+    const token = authorization.slice(7).trim();
+    if (token.startsWith(API_TOKEN_PREFIX)) return userFromApiToken(token);
+    return null;
+  }
+
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const sessionId = hashToken(token);
+  const rows = await db
+    .select({ ...sessionUserColumns, lastActiveAt: sessions.lastActiveAt, sessionCreatedAt: sessions.createdAt })
+    .from(sessions)
+    .innerJoin(users, eq(users.id, sessions.userId))
+    .where(and(eq(sessions.id, sessionId), gt(sessions.expiresAt, new Date())))
+    .limit(1);
+  const row = rows[0];
+  if (!row || !row.active) return null;
+
+  if (isSessionIdle(row.lastActiveAt, row.sessionCreatedAt)) {
+    await db.delete(sessions).where(eq(sessions.id, sessionId));
+    return null;
+  }
+  if (!row.lastActiveAt || Date.now() - row.lastActiveAt.getTime() > TOUCH_INTERVAL_MS) {
+    await db.update(sessions).set({ lastActiveAt: new Date() }).where(eq(sessions.id, sessionId));
+  }
+  return { user: toSessionUser(row), via: "session", readOnly: false };
+});
+
+export async function getCurrentUser(): Promise<SessionUser | null> {
+  const context = await getAuthContext();
+  return context?.user ?? null;
+}
+
+/**
+ * The signed-in user of a console page. Every page calls this itself: a layout
+ * is skipped on client-side navigation, so a check there protects nothing.
+ */
+export async function requireUser(): Promise<SessionUser> {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (user.mustChangePassword) redirect("/password");
+  return user;
+}
+
+/** The signed-in user of a page that belongs to a section; the overview when it is switched off for them. */
+export async function requireSection(section: SectionKey): Promise<SessionUser> {
+  const user = await requireUser();
+  if (!(await sectionsFor(user.role)).has(section)) redirect("/");
+  return user;
+}
+
+export async function currentSessionId(): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return token ? hashToken(token) : null;
+}
+
+export async function listSessions(userId: number) {
+  const [current, rows] = await Promise.all([
+    currentSessionId(),
+    db
+      .select()
+      .from(sessions)
+      .where(and(eq(sessions.userId, userId), gt(sessions.expiresAt, new Date())))
+      .orderBy(desc(sessions.createdAt))
+      .limit(25),
+  ]);
+  // The id is the hash a session is looked up by, so only a stub of it leaves the server.
+  return rows
+    .filter((row) => !isSessionIdle(row.lastActiveAt, row.createdAt))
+    .map((row) => ({ id: row.id.slice(0, 12), current: row.id === current, userAgent: row.userAgent, ip: row.ip, createdAt: row.createdAt, lastActiveAt: row.lastActiveAt ?? row.createdAt }));
 }
 
 /* ------------------------------------------------------- 2FA login challenge */
 
 // Issued after a correct password when the account has TOTP enabled, so a
-// session is only created after the second factor is also verified. Kept
-// in-process like the login rate limiter (documented single-instance
-// limitation — see DEPLOYMENT.md) and self-prunes on expiry.
+// session is only created once the second factor is verified too.
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
-type PendingChallenge = { userId: number; expiresAt: number };
-
-const globalForAuth = globalThis as typeof globalThis & {
-  __opsdeckLoginChallenges?: Map<string, PendingChallenge>;
-  __opsdeckChallengePruneTimer?: ReturnType<typeof setInterval>;
-};
-
-const loginChallenges = globalForAuth.__opsdeckLoginChallenges ?? new Map<string, PendingChallenge>();
-globalForAuth.__opsdeckLoginChallenges = loginChallenges;
-
-if (!globalForAuth.__opsdeckChallengePruneTimer) {
-  const timer = setInterval(() => {
-    const now = Date.now();
-    for (const [token, entry] of loginChallenges) {
-      if (entry.expiresAt < now) loginChallenges.delete(token);
-    }
-  }, 60_000);
-  if (typeof timer.unref === "function") timer.unref();
-  globalForAuth.__opsdeckChallengePruneTimer = timer;
-}
-
-/** Issued once the password has checked out; redeemed by /api/auth/login/totp. */
-export function createLoginChallenge(userId: number): string {
+export async function createLoginChallenge(userId: number): Promise<string> {
   const token = randomBytes(24).toString("hex");
-  loginChallenges.set(token, { userId, expiresAt: Date.now() + CHALLENGE_TTL_MS });
+  await db.insert(loginChallenges).values({
+    tokenHash: hashToken(token),
+    userId,
+    expiresAt: new Date(Date.now() + CHALLENGE_TTL_MS),
+  });
   return token;
 }
 
-/**
- * Looks up the pending challenge without consuming it, so a wrong code can
- * be retried (rate-limited by IP in the route) until it expires.
- */
-export function peekLoginChallenge(token: string): number | null {
-  const entry = loginChallenges.get(token);
-  if (!entry || entry.expiresAt < Date.now()) {
-    loginChallenges.delete(token);
-    return null;
-  }
-  return entry.userId;
+/** Resolves a pending challenge without consuming it, so a mistyped code can be retried. */
+export async function peekLoginChallenge(token: string): Promise<number | null> {
+  const [row] = await db
+    .select({ userId: loginChallenges.userId })
+    .from(loginChallenges)
+    .where(and(eq(loginChallenges.tokenHash, hashToken(token)), gt(loginChallenges.expiresAt, new Date())))
+    .limit(1);
+  return row?.userId ?? null;
 }
 
-/** Call once the second factor has been verified and the session created. */
-export function consumeLoginChallenge(token: string): void {
-  loginChallenges.delete(token);
-}
-
-export class AuthError extends Error {}
-
-export async function requireRole(roles: Array<User["role"]>) {
-  const user = await getCurrentUser();
-  if (!user) throw new AuthError("Authentication required");
-  if (!roles.includes(user.role)) throw new AuthError("Insufficient permissions");
-  return user;
-}
-
-export function canWrite(user: SessionUser | null) {
-  return user?.role === "admin" || user?.role === "editor";
+/** Single use: returns false when another request already redeemed it. */
+export async function consumeLoginChallenge(token: string): Promise<boolean> {
+  const rows = await db
+    .delete(loginChallenges)
+    .where(eq(loginChallenges.tokenHash, hashToken(token)))
+    .returning({ userId: loginChallenges.userId });
+  return rows.length > 0;
 }
 
 /* --------------------------------------------------------------- auditing */

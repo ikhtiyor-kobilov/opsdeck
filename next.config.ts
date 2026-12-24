@@ -29,9 +29,21 @@ const csp = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // No page uses next/image. This also closes /_next/image, a public endpoint
+  // that decodes files and has had several remote code execution flaws.
+  images: { unoptimized: true },
   // The Docker image builds with NEXT_OUTPUT_STANDALONE=1 to emit a minimal
   // server bundle that runs as `node server.js` inside the container.
   output: process.env.NEXT_OUTPUT_STANDALONE === "1" ? "standalone" : undefined,
+  // Pages that moved into the control panel and the personal settings.
+  async redirects() {
+    return [
+      { source: "/team", destination: "/admin/team", permanent: false },
+      { source: "/activity", destination: "/admin/activity", permanent: false },
+      { source: "/integrations", destination: "/admin/integrations", permanent: false },
+      { source: "/profile", destination: "/settings", permanent: false },
+    ];
+  },
   async headers() {
     return [
       {
@@ -46,7 +58,8 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/api/(.*)",
+        // Files say for themselves how they are cached.
+        source: "/api/((?!files/).*)",
         headers: [{ key: "Cache-Control", value: "no-store, max-age=0" }],
       },
     ];

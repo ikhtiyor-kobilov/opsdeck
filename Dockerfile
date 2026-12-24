@@ -47,7 +47,8 @@ COPY --chown=opsdeck:nodejs scripts/smoke.mjs ./scripts/smoke.mjs
 COPY --chown=opsdeck:nodejs docker/entrypoint.sh ./entrypoint.sh
 COPY --chown=opsdeck:nodejs drizzle ./drizzle
 
-RUN chmod +x ./entrypoint.sh && mkdir -p /app/.next/cache && chown -R opsdeck:nodejs /app/.next
+# A checkout made on Windows may carry CRLF, and then the kernel cannot find "/bin/sh\r".
+RUN sed -i 's/\r$//' ./entrypoint.sh && chmod +x ./entrypoint.sh && mkdir -p /app/.next/cache && chown -R opsdeck:nodejs /app/.next
 
 USER opsdeck
 EXPOSE 3000

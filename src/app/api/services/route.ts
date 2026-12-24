@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async () => {
   const rows = await listServicesWithHealth();
-  return json({ services: rows });
+  return json({ services: rows.map(({ service, ...counters }) => ({ ...service, ...counters })) });
 });
 
 export const POST = withWriter(async ({ user, request }) => {
@@ -29,7 +29,7 @@ export const POST = withWriter(async ({ user, request }) => {
       tier: input.tier,
       status: input.status,
       ownerTeam: input.ownerTeam ?? null,
-      onCallChannel: input.onCallChannel ?? null,
+      channel: input.channel ?? null,
       repoUrl: input.repoUrl || null,
       dashboardUrl: input.dashboardUrl || null,
       logsUrl: input.logsUrl || null,

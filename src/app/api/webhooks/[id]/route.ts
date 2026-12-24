@@ -1,26 +1,23 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { webhooks } from "@/db/schema";
-import { apiError, json, withWriter } from "@/lib/api";
+import { apiError, json, withPermission } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
-import { WEBHOOK_EVENTS, dispatchWebhooks } from "@/lib/webhooks";
+import { deliverWebhook } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ id: string }> };
-
 /** Send a synthetic test event so operators can verify receivers end to end. */
-export const POST = withWriter(async ({ user, params }) => {
-  if (user.role !== "admin") return apiError("Admin role required", 403);
+export const POST = withPermission("integrations:manage", async ({ user, params }) => {
   const { id } = await params;
   const webhookId = Number(id);
   if (!Number.isInteger(webhookId)) return apiError("Invalid webhook id", 400);
 
-  await dispatchWebhooks("runbook.published", {
-    test: true,
+  const [hook] = await db.select().from(webhooks).where(eq(webhooks.id, webhookId)).limit(1);
+  if (!hook) return apiError("Webhook not found", 404);
+  const result = await deliverWebhook(hook, "test", {
     message: "OpsDeckBook webhook test delivery",
     triggeredBy: user.name,
-    availableEvents: WEBHOOK_EVENTS,
   });
 
   await logActivity({
@@ -29,14 +26,14 @@ export const POST = withWriter(async ({ user, params }) => {
     verb: "tested",
     entity: "webhook",
     entityId: webhookId,
-    summary: "sent a test webhook delivery",
+    summary: `sent a test delivery to “${hook.name}”`,
   });
 
-  return json({ ok: true });
+  if (result.error) return apiError(result.error, 502);
+  return json({ ok: true, status: result.status });
 });
 
-export const DELETE = withWriter(async ({ user, params }) => {
-  if (user.role !== "admin") return apiError("Admin role required", 403);
+export const DELETE = withPermission("integrations:manage", async ({ user, params }) => {
   const { id } = await params;
   const webhookId = Number(id);
   if (!Number.isInteger(webhookId)) return apiError("Invalid webhook id", 400);

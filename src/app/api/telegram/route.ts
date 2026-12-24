@@ -1,6 +1,5 @@
-import { json, readBody, withAuth, withWriter } from "@/lib/api";
+import { json, readBody, withPermission } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
-import { hasPermission } from "@/lib/rbac";
 import { getSettings, updateSettings } from "@/lib/settings";
 import {
   deleteWebhook,
@@ -16,10 +15,7 @@ import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
-export const GET = withAuth(async ({ user }) => {
-  if (!hasPermission(user.role, "integrations:manage")) {
-    return json({ error: "Insufficient permissions" }, 403);
-  }
+export const GET = withPermission("integrations:manage", async () => {
   const appSettings = await getSettings(true);
   const token = appSettings.telegram.botToken;
 
@@ -27,8 +23,8 @@ export const GET = withAuth(async ({ user }) => {
     alertOnDeclare: appSettings.telegram.alertOnDeclare,
     alertOnResolve: appSettings.telegram.alertOnResolve,
     alertOnReminders: appSettings.telegram.alertOnReminders,
-    alertOnOncall: appSettings.telegram.alertOnOncall,
     alertOnEscalation: appSettings.telegram.alertOnEscalation,
+    alertOnTasks: appSettings.telegram.alertOnTasks,
   };
 
   if (!token) {
@@ -38,6 +34,7 @@ export const GET = withAuth(async ({ user }) => {
       webhook: null,
       audience: 0,
       polling: appSettings.telegram.pollingEnabled,
+      defaultChatId: appSettings.telegram.defaultChatId,
       flags,
       slaSev1Minutes: appSettings.slaSev1Minutes,
     });
@@ -60,27 +57,23 @@ export const GET = withAuth(async ({ user }) => {
   });
 });
 
-export const POST = withWriter(async ({ user, request }) => {
-  if (!hasPermission(user.role, "integrations:manage")) {
-    return json({ error: "Insufficient permissions" }, 403);
-  }
-
+export const POST = withPermission("integrations:manage", async ({ user, request }) => {
   const input = await readBody(
     request,
     z.object({
-      action: z.enum(["set-webhook", "delete-webhook", "set-commands", "test", "toggle-polling"]),
+      action: z.enum(["set-webhook", "delete-webhook", "test"]),
       url: z.string().url().optional(),
     }),
   );
 
   const appSettings = await getSettings(true);
   const token = appSettings.telegram.botToken;
-  if (!token) return json({ error: "telegram_not_configured" }, 422);
+  if (!token) return json({ error: "Telegram bot token is not configured" }, 422);
 
   if (input.action === "set-webhook") {
     if (!input.url) return json({ error: "Webhook URL is required" }, 422);
     const secret =
-      appSettings.telegram.webhookSecret || (await newToken(16)).slice(0, 24);
+      appSettings.telegram.webhookSecret || newToken(16).slice(0, 24);
     const result = await setWebhook(`${input.url.replace(/\/$/, "")}/api/telegram/webhook`, secret, token);
     if (!result.ok) return json({ error: result.error }, 422);
     await updateSettings({
@@ -95,7 +88,7 @@ export const POST = withWriter(async ({ user, request }) => {
       entityId: null,
       summary: "registered the Telegram webhook",
     });
-    return json({ ok: true, secret });
+    return json({ ok: true });
   }
 
   if (input.action === "delete-webhook") {
@@ -104,21 +97,10 @@ export const POST = withWriter(async ({ user, request }) => {
     return json(result.ok ? { ok: true } : { error: result.error }, result.ok ? 200 : 422);
   }
 
-  if (input.action === "set-commands") {
-    const result = await setBotCommands(token);
-    return json(result.ok ? { ok: true } : { error: result.error }, result.ok ? 200 : 422);
-  }
-
-  if (input.action === "toggle-polling") {
-    const next = !appSettings.telegram.pollingEnabled;
-    await updateSettings({ telegram: { ...appSettings.telegram, pollingEnabled: next } });
-    return json({ ok: true, polling: next });
-  }
-
   // test delivery to the default chat
   const result = await sendTelegramMessage(
     appSettings.telegram.defaultChatId,
-    "🔔 <b>OpsDeckBook</b> — test xabari. Telegram alerting ishlamoqda.",
+    "<b>OpsDeckBook</b>\nTest: Telegram ✓",
   );
   await logActivity({
     actorId: user.id,

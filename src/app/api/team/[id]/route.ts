@@ -1,24 +1,26 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
-import { apiError, json, readBody, withWriter } from "@/lib/api";
+import { apiTokens, sessions, users } from "@/db/schema";
+import { apiError, editOf, json, readBody, withPermission } from "@/lib/api";
 import { hashPassword, logActivity } from "@/lib/auth";
 import { passwordIssues } from "@/lib/security";
 import { teamPatchSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-export const PATCH = withWriter(async ({ user, request, params }) => {
-  if (user.role !== "admin") return apiError("Admin role required", 403);
+export const PATCH = withPermission("team:manage", async ({ user, request, params }) => {
   const { id } = await params;
   const userId = Number(id);
   if (!Number.isInteger(userId)) return apiError("Invalid user id", 400);
 
-  const input = await readBody(request, teamPatchSchema.partial());
+  const input = await readBody(request, editOf(teamPatchSchema));
   const existing = await db.select().from(users).where(eq(users.id, userId)).limit(1);
   const current = existing[0];
   if (!current) return apiError("User not found", 404);
 
+  if ((current.role === "admin" || input.role === "admin") && user.role !== "admin") {
+    return apiError("Only an administrator can manage administrators", 403);
+  }
   if (current.id === user.id && (input.role || input.active === false)) {
     return apiError("You cannot change your own role or deactivate yourself", 400);
   }
@@ -36,13 +38,20 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       team: input.team === undefined ? current.team : input.team,
       active: input.active ?? current.active,
       accent: input.accent ?? current.accent,
-      passwordHash: input.password ? hashPassword(input.password) : current.passwordHash,
+      ...(input.password ? { passwordHash: hashPassword(input.password), mustChangePassword: current.id !== user.id } : {}),
       ...(input.resetTotp
         ? { totpEnabled: false, totpSecret: null, totpBackupCodes: [] }
         : {}),
     })
     .where(eq(users.id, userId))
     .returning({ id: users.id, name: users.name, role: users.role, active: users.active });
+
+  // A reset exists because the old credentials are no longer trusted, so
+  // whatever was signed in with them has to go too.
+  if (input.password || input.resetTotp || input.active === false) {
+    await db.delete(sessions).where(eq(sessions.userId, userId));
+    await db.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
+  }
 
   await logActivity({
     actorId: user.id,
@@ -58,12 +67,13 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
   return json({ user: updated });
 });
 
-export const DELETE = withWriter(async ({ user, params }) => {
-  if (user.role !== "admin") return apiError("Admin role required", 403);
+export const DELETE = withPermission("team:manage", async ({ user, params }) => {
   const { id } = await params;
   const userId = Number(id);
   if (!Number.isInteger(userId)) return apiError("Invalid user id", 400);
   if (userId === user.id) return apiError("You cannot delete your own account", 400);
+  const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId)).limit(1);
+  if (target?.role === "admin" && user.role !== "admin") return apiError("Only an administrator can manage administrators", 403);
   const [deleted] = await db.delete(users).where(eq(users.id, userId)).returning({ name: users.name });
   if (!deleted) return apiError("User not found", 404);
   await logActivity({

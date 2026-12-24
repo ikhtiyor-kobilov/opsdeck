@@ -1,20 +1,26 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { services } from "@/db/schema";
-import { apiError, json, readBody, withWriter } from "@/lib/api";
+import { apiError, editOf, json, readBody, withAuth, withWriter } from "@/lib/api";
+import { audit } from "@/lib/audit";
 import { logActivity } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
 import { serviceInputSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ id: string }> };
-
-export const PATCH = withWriter(async ({ user, request, params }) => {
+export const PATCH = withAuth(async ({ user, request, params }) => {
   const { id } = await params;
   const serviceId = Number(id);
   if (!Number.isInteger(serviceId)) return apiError("Invalid service id", 400);
 
-  const input = await readBody(request, serviceInputSchema.partial());
+  const input = await readBody(request, editOf(serviceInputSchema));
+  // Whoever runs an incident sets the health of a service; the rest of the
+  // record belongs to people who maintain the catalogue.
+  const statusOnly = Object.keys(input).every((key) => key === "status");
+  if (!hasPermission(user.role, "content:write") && !(statusOnly && hasPermission(user.role, "incident:command"))) {
+    return apiError("Insufficient permissions", 403);
+  }
   const existing = await db.select().from(services).where(eq(services.id, serviceId)).limit(1);
   const current = existing[0];
   if (!current) return apiError("Service not found", 404);
@@ -27,7 +33,7 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       tier: input.tier ?? current.tier,
       status: input.status ?? current.status,
       ownerTeam: input.ownerTeam === undefined ? current.ownerTeam : input.ownerTeam,
-      onCallChannel: input.onCallChannel === undefined ? current.onCallChannel : input.onCallChannel,
+      channel: input.channel === undefined ? current.channel : input.channel,
       repoUrl: input.repoUrl === undefined ? current.repoUrl : input.repoUrl || null,
       dashboardUrl: input.dashboardUrl === undefined ? current.dashboardUrl : input.dashboardUrl || null,
       logsUrl: input.logsUrl === undefined ? current.logsUrl : input.logsUrl || null,
@@ -36,7 +42,9 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
     .where(eq(services.id, serviceId))
     .returning();
 
-  if (input.status && input.status !== current.status) {
+  if (!input.status || input.status === current.status) {
+    await audit(user, "updated", "service", serviceId, `updated service ${updated.name}`);
+  } else {
     await logActivity({
       actorId: user.id,
       actorName: user.name,

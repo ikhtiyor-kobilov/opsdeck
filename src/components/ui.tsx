@@ -1,291 +1,113 @@
 import type { ReactNode } from "react";
-import { cn } from "@/lib/utils";
+import { ACCENTS, cn, initials } from "@/lib/utils";
 
-const ACCENTS: Record<string, string> = {
-  cyan: "from-cyan-400/80 to-sky-500/60 text-cyan-50",
-  violet: "from-violet-400/80 to-fuchsia-500/60 text-violet-50",
-  emerald: "from-emerald-400/80 to-teal-500/60 text-emerald-50",
-  amber: "from-amber-300/80 to-orange-500/60 text-amber-50",
-  rose: "from-rose-400/80 to-pink-500/60 text-rose-50",
-};
-
-export function Avatar({
-  name,
-  accent = "cyan",
-  size = 32,
-  className,
-}: {
-  name: string | null | undefined;
-  accent?: string | null;
-  size?: number;
-  className?: string;
-}) {
-  const initials = (name ?? "?")
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase())
-    .join("");
+export function Avatar({ name, accent = "cyan", size = 32, className }: { name: string | null | undefined; accent?: string | null; size?: number; className?: string }) {
   return (
     <span
-      style={{ width: size, height: size, fontSize: size * 0.38 }}
-      className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-xl bg-gradient-to-br font-semibold ring-1 ring-white/10",
-        ACCENTS[accent ?? "cyan"] ?? ACCENTS.cyan,
-        className,
-      )}
+      style={{ width: size, height: size, fontSize: size * 0.38, borderRadius: size > 28 ? 6 : 4 }}
+      className={cn("figure inline-flex shrink-0 items-center justify-center leading-none text-white", ACCENTS[accent ?? "cyan"] ?? ACCENTS.cyan, className)}
+      aria-hidden
     >
-      {initials || "?"}
+      {initials(name)}
     </span>
   );
 }
 
-export function Chip({
-  children,
-  className,
-  dot,
-}: {
-  children: ReactNode;
-  className?: string;
-  dot?: string;
-}) {
+export function Chip({ children, className, dot }: { children: ReactNode; className?: string; dot?: string }) {
   return (
     <span className={cn("chip ring-1", className)}>
-      {dot ? <span className={cn("size-1.5 rounded-full", dot)} /> : null}
+      {dot ? <span className={cn("size-2 rounded-full", dot)} /> : null}
       {children}
     </span>
   );
 }
 
-export function Panel({
-  children,
-  className,
-  hover,
-  as: Tag = "div",
-}: {
-  children: ReactNode;
-  className?: string;
-  hover?: boolean;
-  as?: "div" | "section" | "article" | "li";
-}) {
+export function Panel({ children, className, as: Tag = "div" }: { children: ReactNode; className?: string; as?: "div" | "section" | "article" | "li" }) {
+  return <Tag className={cn("panel", className)}>{children}</Tag>;
+}
+
+export function PanelHeader({ title, subtitle, action, className }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode; className?: string }) {
   return (
-    <Tag className={cn("panel", hover && "panel-hover", className)}>{children}</Tag>
+    <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-2.5", className)}>
+      <div className="min-w-0">
+        <h2 className="text-[15px]">{title}</h2>
+        {subtitle ? <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p> : null}
+      </div>
+      {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
+    </div>
   );
 }
 
-export function PanelHeader({
-  title,
-  subtitle,
-  action,
-  icon,
-  className,
-}: {
-  title: ReactNode;
-  subtitle?: ReactNode;
-  action?: ReactNode;
-  icon?: ReactNode;
-  className?: string;
-}) {
+const TONES = {
+  default: "text-ink",
+  ok: "text-ok",
+  warn: "text-warn",
+  danger: "text-danger",
+} as const;
+
+export type Readout = { label: string; value: ReactNode; hint?: ReactNode; tone?: keyof typeof TONES };
+
+/** A row of readings in one panel, separated by rules instead of boxed one by one. */
+export function Readouts({ items, className }: { items: Readout[]; className?: string }) {
   return (
-    <div
-      className={cn(
-        "flex items-start justify-between gap-4 border-b border-line/80 px-5 py-4",
-        className,
-      )}
-    >
-      <div className="flex min-w-0 items-start gap-3">
-        {icon ? (
-          <span className="mt-0.5 flex size-8 items-center justify-center rounded-lg bg-accent/10 text-accent ring-1 ring-accent/20">
-            {icon}
-          </span>
-        ) : null}
-        <div className="min-w-0">
-          <h2 className="truncate text-[15px] font-semibold text-ink">{title}</h2>
-          {subtitle ? <p className="mt-0.5 text-xs text-faint">{subtitle}</p> : null}
+    <dl className={cn("panel grid grid-cols-2 overflow-hidden sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]", className)}>
+      {items.map((item) => (
+        <div key={item.label} className="-mb-px -mr-px border-b border-r border-line px-4 py-3">
+          <dt className="label">{item.label}</dt>
+          <dd className={cn("figure mt-1.5 text-[24px] leading-none", TONES[item.tone ?? "default"])}>{item.value}</dd>
+          {item.hint ? <dd className="mt-1.5 text-[13px] text-muted">{item.hint}</dd> : null}
         </div>
-      </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
-    </div>
+      ))}
+    </dl>
   );
 }
 
-export function Stat({
-  label,
-  value,
-  hint,
-  tone = "default",
-  icon,
-  children,
-}: {
-  label: string;
-  value: ReactNode;
-  hint?: ReactNode;
-  tone?: "default" | "ok" | "warn" | "danger" | "accent";
-  icon?: ReactNode;
-  children?: ReactNode;
-}) {
-  const toneMap = {
-    default: "text-ink",
-    ok: "text-emerald-300",
-    warn: "text-amber-300",
-    danger: "text-rose-300",
-    accent: "text-accent",
-  };
+export function EmptyState({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
   return (
-    <div className="panel panel-hover group overflow-hidden p-5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="label">{label}</span>
-        {icon ? (
-          <span className="text-faint transition-colors group-hover:text-accent">{icon}</span>
-        ) : null}
-      </div>
-      <div className={cn("mt-3 font-mono text-[26px] leading-none font-semibold", toneMap[tone])}>
-        {value}
-      </div>
-      {hint ? <div className="mt-2 text-xs text-faint">{hint}</div> : null}
-      {children}
-    </div>
-  );
-}
-
-export function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon?: ReactNode;
-  title: string;
-  description?: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center justify-center gap-3 px-6 py-14 text-center">
-      {icon ? (
-        <span className="flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-faint ring-1 ring-line">
-          {icon}
-        </span>
-      ) : null}
+    <div className="flex flex-col items-start gap-3 px-5 py-9">
       <div>
-        <p className="text-sm font-semibold text-ink">{title}</p>
-        {description ? <p className="mt-1 max-w-sm text-xs text-faint">{description}</p> : null}
+        <p className="text-[15px] font-semibold">{title}</p>
+        {description ? <p className="mt-1 max-w-[62ch] text-[14px] text-muted">{description}</p> : null}
       </div>
       {action}
     </div>
   );
 }
 
-export function StatusDot({ className, pulse }: { className?: string; pulse?: boolean }) {
+/** Trend line for a reading. `min`/`max` shade the allowed band when given. */
+export function Sparkline({ data, width = 96, height = 28, min, max, className }: { data: number[]; width?: number; height?: number; min?: number | null; max?: number | null; className?: string }) {
+  if (data.length < 2) return null;
+  const known = [...data, ...(min ?? null) !== null ? [min as number] : [], ...(max ?? null) !== null ? [max as number] : []];
+  const low = Math.min(...known);
+  const high = Math.max(...known);
+  const span = high - low || 1;
+  const y = (value: number) => 3 + (1 - (value - low) / span) * (height - 6);
+  const x = (index: number) => (index / (data.length - 1)) * (width - 6) + 3;
+  const last = data.length - 1;
+  const top = y(max ?? high);
+  const bottom = y(min ?? low);
+  const banded = (min ?? null) !== null || (max ?? null) !== null;
   return (
-    <span className="relative inline-flex size-2">
-      <span className={cn("absolute inset-0 rounded-full", className)} />
-      {pulse ? (
-        <span className={cn("absolute inset-0 animate-breathe rounded-full", className)} />
-      ) : null}
-    </span>
-  );
-}
-
-export function Sparkline({
-  data,
-  className,
-  stroke = "#22d3ee",
-  height = 40,
-}: {
-  data: number[];
-  className?: string;
-  stroke?: string;
-  height?: number;
-}) {
-  if (!data.length) return null;
-  const max = Math.max(...data, 1);
-  const width = 100;
-  const step = data.length > 1 ? width / (data.length - 1) : width;
-  const points = data.map((d, i) => [i * step, height - (d / max) * (height - 4) - 2]);
-  const line = points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
-  const area = `0,${height} ${line} ${width},${height}`;
-  return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio="none"
-      className={cn("w-full", className)}
-      style={{ height }}
-    >
-      <defs>
-        <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.35" />
-          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <polygon points={area} fill="url(#spark-fill)" />
-      <polyline
-        points={line}
-        fill="none"
-        stroke={stroke}
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
+    <svg width={width} height={height} className={cn("shrink-0", className)} aria-hidden>
+      {banded ? <rect x="0" y={top} width={width} height={Math.max(bottom - top, 1)} className="fill-safe/20" /> : null}
+      <polyline points={data.map((value, index) => `${x(index)},${y(value)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      <circle cx={x(last)} cy={y(data[last]!)} r="2.5" fill="currentColor" />
     </svg>
   );
 }
 
-export function BarTrend({ data }: { data: { day: string; total: number; major: number }[] }) {
-  const max = Math.max(...data.map((d) => d.total), 1);
-  return (
-    <div className="flex h-24 items-end gap-[3px]">
-      {data.map((d) => (
-        <div key={d.day} className="group relative flex h-full flex-1 items-end">
-          <div
-            className="w-full rounded-t-[3px] bg-gradient-to-t from-cyan-500/15 to-cyan-400/60 transition-all duration-500 group-hover:to-accent"
-            style={{ height: `${Math.max(4, (d.total / max) * 100)}%` }}
-          >
-            {d.major > 0 ? (
-              <div
-                className="w-full rounded-t-[3px] bg-gradient-to-t from-rose-500/40 to-rose-400"
-                style={{ height: `${(d.major / Math.max(d.total, 1)) * 100}%` }}
-              />
-            ) : null}
-          </div>
-          <span className="pointer-events-none absolute -top-7 left-1/2 z-10 hidden -translate-x-1/2 rounded-md border border-line bg-canvas-2 px-2 py-1 font-mono text-[10px] whitespace-nowrap text-ink group-hover:block">
-            {d.day.slice(5)} · {d.total}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 export function Kbd({ children }: { children: ReactNode }) {
-  return (
-    <kbd className="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-faint">
-      {children}
-    </kbd>
-  );
+  return <kbd className="figure rounded-tag border border-line bg-surface-2 px-1.5 text-[11px] leading-5 text-muted">{children}</kbd>;
 }
 
-export function PageHeader({
-  eyebrow,
-  title,
-  description,
-  actions,
-}: {
-  eyebrow?: string;
-  title: string;
-  description?: string;
-  actions?: ReactNode;
-}) {
+export function PageHeader({ title, description, actions }: { title: ReactNode; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="flex flex-col gap-4 border-b border-line/70 pb-6 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        {eyebrow ? <p className="label mb-2">{eyebrow}</p> : null}
-        <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-[28px]">{title}</h1>
-        {description ? (
-          <p className="mt-2 max-w-2xl text-[13.5px] text-muted">{description}</p>
-        ) : null}
+    <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
+      <div className="min-w-0">
+        <h1 className="text-[clamp(20px,2vw,24px)]">{title}</h1>
+        {description ? <p className="mt-1 max-w-[72ch] text-[14px] text-muted">{description}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div> : null}
     </header>
   );
 }

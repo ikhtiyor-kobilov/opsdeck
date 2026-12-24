@@ -2,28 +2,35 @@ import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activityLog,
+  alerts,
   incidents,
   notifications,
-  oncallShifts,
   reminders,
-  services,
   sessions,
   users,
 } from "@/db/schema";
-import { notifyRoles, notifyUser } from "@/lib/notifications";
+import { background } from "@/lib/background";
+import { isLeader } from "@/lib/leader";
+import { baseUrl as publicBaseUrl } from "@/lib/base-url";
+import { createLogger, serializeError } from "@/lib/logger";
+import { notifyRoles, notifyUsers } from "@/lib/notifications";
+import { runOpsSweeps } from "@/lib/ops/sweeps";
 import { getSettings } from "@/lib/settings";
 import { durationBetween } from "@/lib/utils";
 import {
-  handleTelegramUpdate,
+  broadcastTelegram,
   incidentEscalationMessage,
-  oncallHandoverMessage,
   pollTelegramUpdates,
   reminderMessage,
+  sayIn,
   sendTelegramMessage,
-  sendTelegramToDefaultChat,
   telegramAudience,
+  wantsTelegram,
   type TelegramUpdate,
 } from "@/lib/telegram";
+import { handleTelegramUpdate } from "@/lib/telegram-bot";
+
+const log = createLogger("scheduler");
 
 const SWEEP_INTERVAL_MS = 20_000;
 const POLL_INTERVAL_MS = 2_500;
@@ -31,9 +38,10 @@ const POLL_INTERVAL_MS = 2_500;
 const globalForScheduler = globalThis as typeof globalThis & {
   __opsdeckSchedulerTimer?: ReturnType<typeof setInterval>;
   __opsdeckTelegramPollTimer?: ReturnType<typeof setInterval>;
-  __opsdeckTelegramOffset?: number;
+  __opsdeckTelegramBackoff?: { token: string; failures: number; until: number };
+  __opsdeckTelegramOffset?: { token: string; next: number };
+  __opsdeckTelegramPolling?: boolean;
   __opsdeckSweepRunning?: boolean;
-  __opsdeckOncallSweepRunning?: boolean;
   __opsdeckLastSweepAt?: number;
   __opsdeckRetentionTimer?: ReturnType<typeof setInterval>;
 };
@@ -60,6 +68,10 @@ export async function sweepReminders() {
         userId: reminders.userId,
         telegramChatId: users.telegramChatId,
         telegramEnabled: users.telegramEnabled,
+        preferences: users.preferences,
+        role: users.role,
+        timezone: users.timezone,
+        locale: users.locale,
       })
       .from(reminders)
       .innerJoin(users, eq(users.id, reminders.userId))
@@ -76,7 +88,7 @@ export async function sweepReminders() {
     if (due.length === 0) return { claimed: 0 };
 
     const appSettings = await getSettings();
-    const baseUrl = process.env.APP_URL ?? "http://localhost:3000";
+    const baseUrl = publicBaseUrl();
 
     for (const reminder of due) {
       const claimed = await db
@@ -90,8 +102,7 @@ export async function sweepReminders() {
         ? `${baseUrl}/incidents/${reminder.incidentId}`
         : `${baseUrl}/reminders`;
 
-      await notifyUser({
-        userId: reminder.userId,
+      await notifyUsers([reminder.userId], {
         kind: "reminder",
         title: reminder.title,
         body: reminder.notes,
@@ -99,38 +110,21 @@ export async function sweepReminders() {
         icon: "alarm",
       });
 
-      const wantsTelegram =
-        reminder.channelId === "telegram" && appSettings.telegram.alertOnReminders;
-
-      if (wantsTelegram && appSettings.telegram.botToken) {
-        const chatId =
-          reminder.telegramChatId && reminder.telegramEnabled !== false
-            ? reminder.telegramChatId
-            : appSettings.telegram.defaultChatId;
-        const result = await sendTelegramMessage(
-          chatId,
-          reminderMessage({
-            title: reminder.title,
-            notes: reminder.notes,
-            dueAt: reminder.dueAt,
-            url: link,
-          }),
-        );
-        if (!result.ok) {
-          await db.insert(activityLog).values({
-            actorName: "system",
-            verb: "failed",
-            entity: "reminder",
-            entityId: reminder.id,
-            summary: `Telegram delivery failed for “${reminder.title}”: ${result.error}`,
-          });
-        }
-      }
+      // Only ever to the person's own chat: a reminder is private, and the
+      // default chat is usually a group.
+      const { telegram } = appSettings;
+      if (reminder.channelId !== "telegram" || !telegram.alertOnReminders || !telegram.botToken) continue;
+      if (!(await wantsTelegram(reminder, "reminders"))) continue;
+      const result = await sendTelegramMessage(
+        reminder.telegramChatId!,
+        reminderMessage(sayIn(reminder.locale), { title: reminder.title, notes: reminder.notes, dueAt: reminder.dueAt, timeZone: reminder.timezone, url: link }),
+      );
+      if (!result.ok) log.warn("reminder not delivered to telegram", { reminderId: reminder.id, error: result.error });
     }
 
     return { claimed: due.length };
   } catch (error) {
-    console.error("[scheduler] sweep failed:", error instanceof Error ? error.message : error);
+    log.error("reminder sweep failed", { err: serializeError(error) });
     return { claimed: 0 };
   } finally {
     globalForScheduler.__opsdeckSweepRunning = false;
@@ -139,100 +133,15 @@ export async function sweepReminders() {
 }
 
 /**
- * Notifies the responder whose on-call shift just started (Telegram + in-app).
- * Idempotency marker: an activity_log row with verb "paged" for the shift id.
- */
-async function sweepOncallHandovers() {
-  if (globalForScheduler.__opsdeckOncallSweepRunning) return;
-  globalForScheduler.__opsdeckOncallSweepRunning = true;
-  try {
-    await sweepOncallHandoversInner();
-  } finally {
-    globalForScheduler.__opsdeckOncallSweepRunning = false;
-  }
-}
-
-async function sweepOncallHandoversInner() {
-  const appSettings = await getSettings();
-  if (!appSettings.telegram.alertOnOncall) return;
-
-  const baseUrl = process.env.APP_URL ?? "http://localhost:3000";
-  const starting = await db
-    .select({
-      id: oncallShifts.id,
-      rotation: oncallShifts.rotation,
-      startsAt: oncallShifts.startsAt,
-      endsAt: oncallShifts.endsAt,
-      userId: oncallShifts.userId,
-      userName: users.name,
-      telegramChatId: users.telegramChatId,
-      telegramEnabled: users.telegramEnabled,
-      serviceName: services.name,
-    })
-    .from(oncallShifts)
-    .innerJoin(users, eq(users.id, oncallShifts.userId))
-    .leftJoin(services, eq(services.id, oncallShifts.serviceId))
-    .where(
-      and(
-        sql`${oncallShifts.startsAt} <= now()`,
-        sql`${oncallShifts.startsAt} > now() - interval '10 minutes'`,
-      ),
-    )
-    .limit(10);
-
-  for (const shift of starting) {
-    // Atomic claim: the INSERT only commits a row when no "paged" marker for
-    // this shift exists yet, so overlapping sweeps (even across requests)
-    // can't both decide to page the same responder.
-    const claimed = await db.execute(sql`
-      INSERT INTO activity_log (actor_name, verb, entity, entity_id, summary)
-      SELECT 'system', 'paged', 'oncall', ${shift.id},
-        ${`notified ${shift.userName} that their ${shift.rotation} shift started`}
-      WHERE NOT EXISTS (
-        SELECT 1 FROM activity_log WHERE entity = 'oncall' AND entity_id = ${shift.id} AND verb = 'paged'
-      )
-      RETURNING id
-    `);
-    if (claimed.rows.length === 0) continue;
-
-    await notifyUser({
-      userId: shift.userId,
-      kind: "alert",
-      title: `Navbatchilik boshlandi: ${shift.rotation}`,
-      body: shift.serviceName ?? null,
-      href: "/oncall",
-      icon: "oncall",
-    });
-
-    if (
-      appSettings.telegram.botToken &&
-      shift.telegramChatId &&
-      shift.telegramEnabled !== false
-    ) {
-      void sendTelegramMessage(
-        shift.telegramChatId,
-        oncallHandoverMessage({
-          name: shift.userName,
-          rotation: shift.rotation,
-          service: shift.serviceName,
-          endsAt: shift.endsAt,
-          url: `${baseUrl}/oncall`,
-        }),
-      );
-    }
-  }
-}
-
-/**
  * Pages the team when a SEV1 incident has been open past the configured
  * threshold. Idempotency marker: an activity_log row with verb "escalated"
- * for the incident id — same atomic-claim pattern as the on-call sweep.
+ * for the incident id. The INSERT only commits a row when no marker exists yet,
+ * so overlapping sweeps cannot page twice.
  */
 async function sweepSlaEscalations() {
   const appSettings = await getSettings();
-  if (!appSettings.telegram.alertOnEscalation) return;
 
-  const baseUrl = process.env.APP_URL ?? "http://localhost:3000";
+  const baseUrl = publicBaseUrl();
   const thresholdMinutes = appSettings.slaSev1Minutes;
 
   const overdue = await db
@@ -259,7 +168,7 @@ async function sweepSlaEscalations() {
     const claimed = await db.execute(sql`
       INSERT INTO activity_log (actor_name, verb, entity, entity_id, summary)
       SELECT 'system', 'escalated', 'incident', ${incident.id},
-        ${`escalated ${incident.ref} — open past the ${thresholdMinutes}m SEV1 threshold`}
+        ${`escalated ${incident.ref}, open for more than ${thresholdMinutes} minutes`}
       WHERE NOT EXISTS (
         SELECT 1 FROM activity_log WHERE entity = 'incident' AND entity_id = ${incident.id} AND verb = 'escalated'
       )
@@ -267,27 +176,24 @@ async function sweepSlaEscalations() {
     `);
     if (claimed.rows.length === 0) continue;
 
-    await notifyRoles(["admin", "editor"], {
+    await notifyRoles(["admin", "editor", "operator"], (t) => ({
       kind: "alert",
-      title: `Eskalatsiya — ${incident.ref}`,
+      title: t("n.sevEscalated", { ref: incident.ref, minutes: thresholdMinutes }),
       body: incident.title,
       href: `/incidents/${incident.id}`,
       icon: "incident",
-    });
+    }));
 
-    if (appSettings.telegram.botToken) {
-      const message = incidentEscalationMessage({
-        ref: incident.ref,
-        title: incident.title,
-        severity: incident.severity,
-        openFor: durationBetween(incident.detectedAt, null),
-        commander: incident.commanderName,
-        url: `${baseUrl}/incidents/${incident.id}`,
-      });
-      await sendTelegramToDefaultChat(message).catch(() => undefined);
-      const audience = await telegramAudience("incident").catch(() => []);
-      await Promise.all(
-        audience.map((member) => sendTelegramMessage(member.chatId as string, message).catch(() => undefined)),
+    if (appSettings.telegram.botToken && appSettings.telegram.alertOnEscalation) {
+      await broadcastTelegram("incidents", (say) =>
+        incidentEscalationMessage(say, {
+          ref: incident.ref,
+          title: incident.title,
+          severity: incident.severity,
+          openFor: durationBetween(incident.detectedAt, new Date()),
+          commander: incident.commanderName,
+          url: `${baseUrl}/incidents/${incident.id}`,
+        }),
       );
     }
   }
@@ -295,30 +201,54 @@ async function sweepSlaEscalations() {
 
 /** Telegram long-polling loop (works without a public webhook URL). */
 async function pollTelegram() {
-  const appSettings = await getSettings();
-  if (!appSettings.telegram.botToken || !appSettings.telegram.pollingEnabled) return;
+  // A slow call outlives the poll interval, and two overlapping getUpdates
+  // calls would process the same commands twice.
+  if (globalForScheduler.__opsdeckTelegramPolling) return;
+  globalForScheduler.__opsdeckTelegramPolling = true;
+  try {
+    await pollTelegramOnce();
+  } finally {
+    globalForScheduler.__opsdeckTelegramPolling = false;
+  }
+}
 
-  const offset = globalForScheduler.__opsdeckTelegramOffset ?? 0;
-  const result = await pollTelegramUpdates(offset, appSettings.telegram.botToken);
+async function pollTelegramOnce() {
+  const appSettings = await getSettings();
+  const token = appSettings.telegram.botToken;
+  if (!token || !appSettings.telegram.pollingEnabled) return;
+
+  // A revoked token or an outage must not fill the log or hammer the API. A new
+  // token is tried at once.
+  const last = globalForScheduler.__opsdeckTelegramBackoff;
+  const backoff = last?.token === token ? last : undefined;
+  if (backoff && Date.now() < backoff.until) return;
+
+  // Every bot counts its updates from its own number: another bot's offset would drop messages.
+  const position = globalForScheduler.__opsdeckTelegramOffset;
+  const offset = position?.token === token ? position.next : 0;
+  const result = await pollTelegramUpdates(offset, token);
   if (!result.ok) {
-    if (!result.error.includes("Conflict") && !result.error.includes("timeout")) {
-      console.error("[telegram] poll failed:", result.error);
-    }
+    const failures = (backoff?.failures ?? 0) + 1;
+    globalForScheduler.__opsdeckTelegramBackoff = { token, failures, until: Date.now() + Math.min(POLL_INTERVAL_MS * 2 ** failures, 5 * 60_000) };
+    if (failures === 1) log.warn("telegram poll failed, retrying at growing intervals", { error: result.error });
     return;
   }
+  if (backoff) log.info("telegram poll works again", { failures: backoff.failures });
+  globalForScheduler.__opsdeckTelegramBackoff = undefined;
 
   const updates = (result.data ?? []) as TelegramUpdate[];
   for (const update of updates) {
-    globalForScheduler.__opsdeckTelegramOffset = update.update_id + 1;
+    globalForScheduler.__opsdeckTelegramOffset = { token, next: update.update_id + 1 };
     await handleTelegramUpdate(update).catch((error) => {
-      console.error("[telegram] update failed:", error instanceof Error ? error.message : error);
+      log.error("telegram update failed", { err: serializeError(error) });
     });
   }
 }
 
 /**
  * Keeps the database tidy: drops expired sessions, read notifications older
- * than 90 days and audit rows older than 180 days. Runs once a day.
+ * than 90 days, and audit rows and unlinked resolved alerts older than 180
+ * days. Runs once a day.
  */
 async function sweepRetention() {
   const now = new Date();
@@ -328,56 +258,48 @@ async function sweepRetention() {
     await db.delete(notifications).where(lt(notifications.readAt, ninetyDays));
     const hundredEighty = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
     await db.delete(activityLog).where(lt(activityLog.createdAt, hundredEighty));
+    await db.delete(alerts).where(and(eq(alerts.status, "resolved"), lt(alerts.resolvedAt, hundredEighty), isNull(alerts.incidentId)));
   } catch (error) {
-    console.error("[scheduler] retention failed:", error instanceof Error ? error.message : error);
+    log.error("retention failed", { err: serializeError(error) });
   }
 }
 
 export function startScheduler() {
   if (globalForScheduler.__opsdeckSchedulerTimer) return;
 
+  // Every replica ticks, only the advisory-lock holder works (src/lib/leader.ts).
   const sweepTimer = setInterval(() => {
-    void sweepReminders();
-    void sweepOncallHandovers();
-    void sweepSlaEscalations();
+    background("sweep", async () => {
+      if (!(await isLeader())) return;
+      const results = await Promise.allSettled([sweepReminders(), sweepSlaEscalations(), runOpsSweeps()]);
+      for (const result of results) {
+        if (result.status === "rejected") log.error("sweep failed", { err: serializeError(result.reason) });
+      }
+    });
   }, SWEEP_INTERVAL_MS);
   if (typeof sweepTimer.unref === "function") sweepTimer.unref();
   globalForScheduler.__opsdeckSchedulerTimer = sweepTimer;
 
   const pollTimer = setInterval(() => {
-    void pollTelegram();
+    background("telegram poll", async () => {
+      if (await isLeader()) await pollTelegram();
+    });
   }, POLL_INTERVAL_MS);
   if (typeof pollTimer.unref === "function") pollTimer.unref();
   globalForScheduler.__opsdeckTelegramPollTimer = pollTimer;
 
-  // retention sweep: immediately and then once a day
-  void sweepRetention();
-  const retentionTimer = setInterval(() => {
-    void sweepRetention();
-  }, 24 * 60 * 60 * 1000);
+  // retention sweep: shortly after boot and then once a day (leader only)
+  const retentionTick = () =>
+    background("retention", async () => {
+      if (await isLeader()) await sweepRetention();
+    });
+  setTimeout(retentionTick, 30_000).unref?.();
+  const retentionTimer = setInterval(retentionTick, 24 * 60 * 60 * 1000);
   if (typeof retentionTimer.unref === "function") retentionTimer.unref();
   globalForScheduler.__opsdeckRetentionTimer = retentionTimer;
 }
 
-export function stopTelegramPolling() {
-  if (globalForScheduler.__opsdeckTelegramPollTimer) {
-    clearInterval(globalForScheduler.__opsdeckTelegramPollTimer);
-    globalForScheduler.__opsdeckTelegramPollTimer = undefined;
-  }
-}
-
 export async function telegramAudienceCount() {
-  const audience = await telegramAudience("incident");
+  const audience = await telegramAudience();
   return audience.length;
-}
-
-export async function reminderStats() {
-  const rows = await db
-    .select({
-      total: sql<number>`count(*)::int`,
-      overdue: sql<number>`count(*) filter (where due_at < now() and done_at is null)::int`,
-      notified: sql<number>`count(*) filter (where notified_at is not null and done_at is null)::int`,
-    })
-    .from(reminders);
-  return rows[0] ?? { total: 0, overdue: 0, notified: 0 };
 }

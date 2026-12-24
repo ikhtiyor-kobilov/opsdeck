@@ -1,11 +1,14 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { runbookRevisions, runbooks } from "@/db/schema";
-import { json, readBody, withAuth, withWriter } from "@/lib/api";
+import { apiError, json, readBody, withAuth, withWriter } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
 import { listRunbooks } from "@/lib/queries";
+import { hasPermission } from "@/lib/rbac";
+import { runbookEvent } from "@/lib/runbook-event";
 import { slugify } from "@/lib/utils";
 import { runbookInputSchema } from "@/lib/validation";
+import { dispatchWebhooks } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
 
@@ -16,12 +19,13 @@ export const GET = withAuth(async ({ request }) => {
     status: params.get("status") ?? undefined,
     service: params.get("service") ?? undefined,
     tag: params.get("tag") ?? undefined,
+    track: params.get("track") ?? undefined,
   });
   return json({ runbooks: data });
 });
 
 async function uniqueSlug(base: string) {
-  const root = slugify(base) || "runbook";
+  const root = slugify(base);
   let candidate = root;
   let n = 2;
   while (true) {
@@ -31,12 +35,15 @@ async function uniqueSlug(base: string) {
       .where(eq(runbooks.slug, candidate))
       .limit(1);
     if (existing.length === 0) return candidate;
-    candidate = `${root}-${n++}`.slice(0, 60);
+    candidate = `${root.slice(0, 55)}-${n++}`;
   }
 }
 
 export const POST = withWriter(async ({ user, request }) => {
   const input = await readBody(request, runbookInputSchema);
+  if (input.status === "published" && !hasPermission(user.role, "runbook:publish")) {
+    return apiError("You can save a draft, but publishing needs the runbook:publish permission", 403);
+  }
   const slug = await uniqueSlug(input.slug ?? input.title);
 
   const [created] = await db
@@ -47,6 +54,7 @@ export const POST = withWriter(async ({ user, request }) => {
       summary: input.summary ?? null,
       body: input.body,
       category: input.category,
+      track: input.track ?? null,
       tags: input.tags,
       status: input.status,
       serviceId: input.serviceId ?? null,
@@ -77,7 +85,6 @@ export const POST = withWriter(async ({ user, request }) => {
     meta: { status: created.status },
   });
 
+  if (created.status === "published") dispatchWebhooks("runbook.published", runbookEvent(created));
   return json({ runbook: created }, 201);
 });
-
-

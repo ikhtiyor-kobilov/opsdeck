@@ -1,0 +1,6 @@
+# Used by the `proxy` service (docker compose --profile tls up -d).
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy app:3000
+}

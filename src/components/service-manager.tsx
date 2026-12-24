@@ -1,206 +1,118 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Plus, Server, ShieldCheck } from "lucide-react";
-import { api } from "@/lib/client";
-import { SERVICE_STATUS, cn } from "@/lib/utils";
+import { Pencil, Plus } from "lucide-react";
+import { Field, Sheet, SheetForm, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
+import { RedirectingDelete } from "@/components/redirecting-delete";
+import type { Service } from "@/db/schema";
+import { SERVICE_STATUS, TIER_KEYS, cn, type ServiceStatusKey } from "@/lib/utils";
 
-const STATUSES = Object.keys(SERVICE_STATUS) as (keyof typeof SERVICE_STATUS)[];
-
-function useT(){ const {t}=useI18n(); return t }
-
-export function ServiceStatusControl({
-  serviceId,
-  current,
-  compact,
-}: {
-  serviceId: number;
-  current: keyof typeof SERVICE_STATUS;
-  compact?: boolean;
-}) {
-  const t = useT();
-  const router = useRouter();
-  const [value, setValue] = useState(current);
-  const [pending, setPending] = useState(false);
-
-  const update = async (status: keyof typeof SERVICE_STATUS) => {
-    setPending(true);
-    setValue(status);
-    await api(`/api/services/${serviceId}`, { method: "PATCH", body: { status } });
-    setPending(false);
-    router.refresh();
-  };
-
+export function ServiceHealth({ id, status, editable }: { id: number; status: ServiceStatusKey; editable: boolean }) {
+  const { t } = useI18n();
+  const { run, pending, error } = useAction();
+  const lamp = <span className={cn("lamp size-3", SERVICE_STATUS[status].dot)} />;
+  if (!editable) {
+    return (
+      <span className="flex items-center gap-2.5 text-[14px]">
+        {lamp} {t(`svc.${status}`)}
+      </span>
+    );
+  }
   return (
-    <div className={cn("flex flex-wrap gap-1.5", compact && "gap-1")}>
-      {STATUSES.map((status) => (
-        <button
-          key={status}
-          disabled={pending}
-          onClick={() => update(status)}
-          className={cn(
-            "chip ring-1 transition",
-            value === status
-              ? "bg-accent/15 text-accent ring-accent/30"
-              : "bg-surface-2 text-faint ring-line hover:text-muted",
-          )}
-          title={SERVICE_STATUS[status].label}
-        >
-          {pending ? (
-            <Loader2 size={10} className="animate-spin" />
-          ) : (
-            <span className={cn("size-1.5 rounded-full", SERVICE_STATUS[status].dot)} />
-          )}
-          {t(`svc.${status}`)}
-        </button>
-      ))}
-    </div>
+    <span className="block">
+      <span className="flex items-center gap-2.5">
+        {lamp}
+        <select className="input min-h-8 py-1 max-md:min-w-[132px]" aria-label={t("svcs.health")} disabled={pending} value={status} onChange={(event) => void run(`/api/services/${id}`, { method: "PATCH", body: { status: event.target.value } }, { toast: t("common.saved") })}>
+          {(Object.keys(SERVICE_STATUS) as ServiceStatusKey[]).map((value) => (
+            <option key={value} value={value}>
+              {t(`svc.${value}`)}
+            </option>
+          ))}
+        </select>
+      </span>
+      {error ? <span role="alert" className="text-[13px] text-danger">{error}</span> : null}
+    </span>
   );
 }
 
-export function ServiceCreateForm() {
-  const t = useT();
+function ServiceForm({ service, onDone }: { service: Service | null; onDone: (slug: string) => void }) {
+  const { t } = useI18n();
+  const { run, pending, error } = useAction();
+  const [form, setForm] = useState({
+    name: service?.name ?? "",
+    description: service?.description ?? "",
+    tier: service?.tier ?? "medium",
+    ownerTeam: service?.ownerTeam ?? "",
+    channel: service?.channel ?? "",
+    dashboardUrl: service?.dashboardUrl ?? "",
+    logsUrl: service?.logsUrl ?? "",
+    repoUrl: service?.repoUrl ?? "",
+  });
+  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
+  return (
+    <SheetForm pending={pending} error={error} submit={t("common.save")} onSubmit={() => void run<{ service: { slug: string } }>(service ? `/api/services/${service.id}` : "/api/services", { method: service ? "PATCH" : "POST", body: form }, { toast: t("common.saved"), then: (data) => onDone(data.service.slug) })}>
+      <Field label={t("common.name")}>
+        <input autoFocus={!service} required minLength={2} maxLength={80} className="input text-[15px]" value={form.name} onChange={(event) => set({ name: event.target.value })} />
+      </Field>
+      <Field label={t("common.description")}>
+        <textarea rows={3} maxLength={600} className="input" value={form.description} onChange={(event) => set({ description: event.target.value })} />
+      </Field>
+      <Field label={t("svcs.field.tier")} hint={t(`tier.${form.tier}.hint`)}>
+        <select className="input" value={form.tier} onChange={(event) => set({ tier: event.target.value as Service["tier"] })}>
+          {TIER_KEYS.map((value) => (
+            <option key={value} value={value}>
+              {t(`tier.${value}`)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t("svcs.field.team")}>
+          <input maxLength={80} className="input" value={form.ownerTeam} onChange={(event) => set({ ownerTeam: event.target.value })} />
+        </Field>
+        <Field label={t("svcs.field.channel")} hint={t("svcs.channelHint")}>
+          <input maxLength={120} className="input" value={form.channel} onChange={(event) => set({ channel: event.target.value })} />
+        </Field>
+      </div>
+      {(["dashboardUrl", "logsUrl", "repoUrl"] as const).map((key) => (
+        <Field key={key} label={t(`svcs.field.${key}`)}>
+          <input type="url" maxLength={500} placeholder="https://" className="input" value={form[key]} onChange={(event) => set({ [key]: event.target.value })} />
+        </Field>
+      ))}
+    </SheetForm>
+  );
+}
+
+export function NewService() {
+  const { t } = useI18n();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    name: "",
-    description: "",
-    tier: "medium" as "critical" | "high" | "medium" | "low",
-    ownerTeam: "",
-    onCallChannel: "",
-    repoUrl: "",
-    dashboardUrl: "",
-    logsUrl: "",
-  });
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setPending(true);
-    setError(null);
-    const result = await api<{ service: { slug: string } }>("/api/services", {
-      method: "POST",
-      body: { ...form, ownerTeam: form.ownerTeam || null, onCallChannel: form.onCallChannel || null },
-    });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setOpen(false);
-    setForm({ ...form, name: "", description: "" });
-    router.push(`/services/${result.data.service.slug}`);
-    router.refresh();
-  };
-
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="btn btn-primary">
-        <Plus size={15} /> {t("svcs.register")}
-      </button>
-    );
-  }
-
   return (
-    <form onSubmit={submit} className="panel w-full space-y-4 p-5 animate-pop">
-      <div className="flex items-center gap-2">
-        <Server size={15} className="text-accent" />
-        <p className="text-[14px] font-semibold">{t("svcs.registerTitle")}</p>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="btn btn-ghost btn-sm ml-auto"
-        >
-          Cancel
-        </button>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label>
-          <span className="label mb-2 block">{t("svcs.field.name")}</span>
-          <input
-            required
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            className="input"
-            placeholder="payments-core"
-          />
-        </label>
-        <label>
-          <span className="label mb-2 block">{t("svcs.field.tier")}</span>
-          <select
-            value={form.tier}
-            onChange={(e) => setForm({ ...form, tier: e.target.value as typeof form.tier })}
-            className="input"
-          >
-            <option value="critical">Tier 1 · Critical</option>
-            <option value="high">Tier 2 · High</option>
-            <option value="medium">Tier 3 · Medium</option>
-            <option value="low">Tier 4 · Low</option>
-          </select>
-        </label>
-        <label className="sm:col-span-2">
-          <span className="label mb-2 block">{t("svcs.field.description")}</span>
-          <input
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            className="input"
-            placeholder="What this service owns"
-          />
-        </label>
-        <label>
-          <span className="label mb-2 block">{t("svcs.field.team")}</span>
-          <input
-            value={form.ownerTeam}
-            onChange={(e) => setForm({ ...form, ownerTeam: e.target.value })}
-            className="input"
-            placeholder="Platform SRE"
-          />
-        </label>
-        <label>
-          <span className="label mb-2 block">{t("svcs.field.channel")}</span>
-          <input
-            value={form.onCallChannel}
-            onChange={(e) => setForm({ ...form, onCallChannel: e.target.value })}
-            className="input"
-            placeholder="#oncall-payments"
-          />
-        </label>
-        <label>
-          <span className="label mb-2 block">{t("svcs.field.repo")}</span>
-          <input
-            type="url"
-            value={form.repoUrl}
-            onChange={(e) => setForm({ ...form, repoUrl: e.target.value })}
-            className="input"
-            placeholder="https://git.company.io/team/service"
-          />
-        </label>
-        <label>
-          <span className="label mb-2 block">{t("svcs.field.dashboard")}</span>
-          <input
-            type="url"
-            value={form.dashboardUrl}
-            onChange={(e) => setForm({ ...form, dashboardUrl: e.target.value })}
-            className="input"
-            placeholder="https://grafana.company.io/d/…"
-          />
-        </label>
-      </div>
-
-      {error ? (
-        <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-          {error}
-        </p>
-      ) : null}
-
-      <button type="submit" disabled={pending} className="btn btn-primary">
-        {pending ? <Loader2 size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
-        {t("common.save")}
+    <>
+      <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>
+        <Plus size={16} /> {t("svcs.new")}
       </button>
-    </form>
+      <Sheet open={open} onClose={() => setOpen(false)} title={t("svcs.new")}>
+        <ServiceForm service={null} onDone={(slug) => router.push(`/services/${slug}`)} />
+      </Sheet>
+    </>
+  );
+}
+
+export function EditService({ service, canDelete }: { service: Service; canDelete: boolean }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
+        <Pencil size={15} /> {t("common.edit")}
+      </button>
+      {canDelete ? <RedirectingDelete url={`/api/services/${service.id}`} to="/services" /> : null}
+      <Sheet open={open} onClose={() => setOpen(false)} title={service.name}>
+        <ServiceForm service={service} onDone={() => setOpen(false)} />
+      </Sheet>
+    </>
   );
 }

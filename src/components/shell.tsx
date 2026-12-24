@@ -1,214 +1,230 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity as ActivityIcon,
-  AlarmClock,
+  Activity,
   Bell,
-  BookOpen,
-  Boxes,
-  Check,
+  BellRing,
   CheckCheck,
-  ChevronsLeft,
   CircleAlert,
-  Command as CommandIcon,
-  Globe,
   LayoutDashboard,
   Loader2,
   LogOut,
   Menu,
+  Moon,
+  PanelLeft,
   Plus,
   Search,
-  ShieldCheck,
-  Timer,
-  UserCog,
-  Webhook,
+  Settings2,
+  SlidersHorizontal,
+  Siren,
+  Sun,
+  SunMoon,
   X,
 } from "lucide-react";
+import { ConsoleProvider, useConsole, type Abilities } from "@/components/console-context";
 import { useDismiss } from "@/components/hooks";
 import { I18nProvider, useI18n } from "@/components/i18n-provider";
-import { WebGLBackground } from "@/components/webgl-background";
-import { Avatar, Kbd } from "@/components/ui";
+import { ToastProvider } from "@/components/form";
 import { Brand } from "@/components/logo";
+import { PulseProvider, usePulse } from "@/components/pulse";
+import { SectionIcon } from "@/components/section-icon";
+import { Time } from "@/components/time";
+import { Avatar, Kbd } from "@/components/ui";
 import { api } from "@/lib/client";
-import { cn, relativeTime } from "@/lib/utils";
+import { LOCALES, LOCALE_META, type Locale } from "@/lib/dictionaries";
 import type { SessionUser } from "@/lib/auth";
+import type { Pulse } from "@/lib/ops/queries";
+import type { SearchHit } from "@/lib/ops/search";
+import { SECTION_GROUPS, type SectionGroup, type SectionKey } from "@/lib/sections";
+import type { Density, Effects } from "@/lib/preferences";
+import { SIDEBAR_COOKIE, applyLook, applyTheme, type Theme } from "@/lib/theme";
+import { formatInZone } from "@/lib/time";
+import { cn } from "@/lib/utils";
 
-type NavItem = { href: string; labelKey: string; icon: ReactNode; badge?: number; exact?: boolean };
+const ICON = 17;
 
-type NotificationRow = {
-  id: number;
-  kind: string;
-  title: string;
-  body: string | null;
-  href: string | null;
-  readAt: string | null;
-  createdAt: string;
-};
-
-function useClock() {
-  const [now, setNow] = useState("--:--:--");
-  useEffect(() => {
-    const tick = () =>
-      setNow(
-        new Date().toLocaleTimeString("en-GB", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-          timeZone: "UTC",
-        }),
-      );
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
+/**
+ * The first paint reads the look from cookies. On a new device they are missing
+ * or old, so the account's own choice is written over them here.
+ */
+function useLook(effects: Effects, density: Density) {
+  useEffect(() => applyLook({ effects, density }), [effects, density]);
 }
 
-/* ------------------------------------------------------------- notifications */
+/* ------------------------------------------------------------ navigation */
 
-function NotificationsMenu({
-  initialUnread,
-  open,
-  onClose,
-}: {
-  initialUnread: number;
-  open: boolean;
-  onClose: () => void;
-}) {
+type NavItem = { href: string; label: string; icon: ReactNode; count?: number; urgent?: boolean };
+
+function useNavigation(): { title: string; items: NavItem[] }[] {
+  const { t } = useI18n();
+  const { pulse } = usePulse();
+  const { shown, can } = useConsole();
+  const counts: Partial<Record<SectionKey, number>> = { tasks: pulse.tasks, incidents: pulse.incidents, alerts: pulse.firing, changes: can.approve ? pulse.approvals : 0 };
+  const groups = (Object.keys(SECTION_GROUPS) as SectionGroup[]).map((group) => ({
+    title: t(`nav.${group}`),
+    items: [
+      ...(group === "work" ? [{ href: "/", label: t("nav.deck"), icon: <LayoutDashboard size={ICON} /> }] : []),
+      ...SECTION_GROUPS[group].filter((key) => shown.has(key)).map((key) => ({ href: `/${key}`, label: t(`nav.${key}`), icon: <SectionIcon section={key} size={ICON} />, count: counts[key], urgent: key === "alerts" })),
+    ],
+  }));
+  return [
+    ...groups.filter((group) => group.items.length > 0),
+    {
+      title: t("nav.system"),
+      items: [...(can.admin ? [{ href: "/admin", label: t("nav.admin"), icon: <SlidersHorizontal size={ICON} /> }] : []), { href: "/settings", label: t("nav.settings"), icon: <Settings2 size={ICON} /> }],
+    },
+  ];
+}
+
+function Sidebar({ compact, name, onNavigate, actions }: { compact?: boolean; name: string; onNavigate?: () => void; actions?: ReactNode }) {
+  const pathname = usePathname();
+  const sections = useNavigation();
+  return (
+    <div className="flex h-full flex-col">
+      <Link href="/" onClick={onNavigate} className={cn("flex h-14 shrink-0 items-center border-b border-line", compact ? "justify-center" : "px-5")}>
+        <Brand size={28} showWordmark={!compact} name={name} />
+      </Link>
+      <nav className="flex-1 space-y-5 overflow-y-auto py-3 pl-3 pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+        {actions}
+        {sections.map((section) => (
+          <div key={section.title}>
+            {compact ? <div className="mx-2 mb-2 border-t border-line first:hidden" /> : <p className="mb-1.5 px-2.5 text-[12px] font-medium text-faint">{section.title}</p>}
+            <ul className="space-y-0.5">
+              {section.items.map((item) => {
+                const active = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                return (
+                  <li key={item.href}>
+                    <Link href={item.href} onClick={onNavigate} data-active={active} aria-current={active ? "page" : undefined} title={compact ? item.label : undefined} className={cn("nav-item relative", compact && "justify-center px-0")}>
+                      {item.icon}
+                      {compact ? <span className="sr-only">{item.label}</span> : <span className="flex-1 truncate">{item.label}</span>}
+                      {item.count ? (
+                        <span
+                          className={cn(
+                            "figure min-w-5 rounded-tag px-1.5 text-center text-[12px] leading-5",
+                            compact && "absolute right-0 top-0 min-w-0 px-1.5 text-[11px] leading-4",
+                            item.urgent ? "bg-fire text-white" : "bg-surface-2 text-muted",
+                          )}
+                        >
+                          {item.count}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- topbar */
+
+function Clock() {
+  const { timeZone, locale } = useI18n();
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server cannot know what the reader's clock says
+    setNow(new Date());
+    const id = setInterval(() => setNow(new Date()), 5000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="figure hidden shrink-0 items-baseline gap-2 whitespace-nowrap px-1 text-[13px] text-muted md:flex" title={timeZone}>
+      <span className="text-ink">{now ? formatInZone(now, timeZone, "time", locale) : "--:--"}</span>
+      {timeZone === "UTC" ? <span>UTC</span> : <span className="hidden min-[1360px]:inline">{now ? formatInZone(now, "UTC", "time", locale) : "--:--"} UTC</span>}
+    </div>
+  );
+}
+
+function AlarmIndicator() {
+  const { t } = useI18n();
+  const { pulse } = usePulse();
+  const live = pulse.firing > 0;
+  return (
+    <Link href="/alerts" aria-live="polite" className={cn("btn shrink-0 px-2.5", live ? "border-fire/60 bg-fire/15 text-danger hover:bg-fire/25" : "btn-ghost text-muted")}>
+      <Siren size={ICON} />
+      <span className="figure">{pulse.firing}</span>
+      <span className="hidden xl:inline">{live ? t("al.unacknowledged") : t("al.allClear")}</span>
+    </Link>
+  );
+}
+
+type NotificationRow = { id: number; title: string; body: string | null; href: string | null; readAt: string | null; createdAt: string };
+
+function Notifications() {
   const { t } = useI18n();
   const router = useRouter();
+  const { pulse } = usePulse();
+  const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationRow[] | null>(null);
-  const [unread, setUnread] = useState(initialUnread);
-  const [pending, setPending] = useState(false);
-  const containerRef = useDismiss(onClose, open);
+  // Reading here is instant; the badge from the pulse follows seconds later.
+  const [cleared, setCleared] = useState(0);
+  const ref = useDismiss(useCallback(() => setOpen(false), []), open);
+  const unread = items ? items.filter((item) => !item.readAt).length : Math.max(pulse.unread - cleared, 0);
 
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    api<{ items: NotificationRow[]; unread: number }>("/api/notifications").then((result) => {
-      if (active && result.ok) {
-        setItems(result.data.items);
-        setUnread(result.data.unread);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [open]);
-
-  const markRead = async (id?: number) => {
-    setPending(true);
-    await api("/api/notifications", { method: "POST", body: id ? { id } : { all: true } });
-    const result = await api<{ items: NotificationRow[]; unread: number }>("/api/notifications");
-    if (result.ok) {
-      setItems(result.data.items);
-      setUnread(result.data.unread);
-    }
-    setPending(false);
-    router.refresh();
+  const load = async () => {
+    const result = await api<{ items: NotificationRow[] }>("/api/notifications");
+    if (result.ok) setItems(result.data.items);
+  };
+  const toggle = () => {
+    if (!open) void load();
+    else setItems(null);
+    setOpen(!open);
+  };
+  const markAll = async () => {
+    setItems((list) => list?.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })) ?? null);
+    setCleared(pulse.unread);
+    await api("/api/notifications", { method: "POST", body: { all: true } });
+  };
+  const visit = (item: NotificationRow) => {
+    setOpen(false);
+    if (!item.readAt) void api("/api/notifications", { method: "POST", body: { id: item.id } });
+    if (item.href) router.push(item.href);
   };
 
   return (
-    <div className="relative" ref={containerRef}>
-      <button
-        onClick={() => (open ? onClose() : undefined)}
-        aria-label={t("nt.title")}
-        className={cn(
-          "relative flex size-9 items-center justify-center rounded-xl border transition",
-          open
-            ? "border-accent/50 bg-accent/10 text-accent"
-            : "border-line bg-surface/60 text-muted hover:text-ink",
-        )}
-      >
-        <Bell size={15} />
-        {unread > 0 ? (
-          <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
-            {unread > 9 ? "9+" : unread}
-          </span>
-        ) : null}
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={toggle} aria-expanded={open} aria-label={t("nt.title")} className="btn btn-ghost relative px-2.5">
+        {unread > 0 ? <BellRing size={ICON} /> : <Bell size={ICON} />}
+        {unread > 0 ? <span className="figure absolute -right-1.5 -top-1.5 min-w-[18px] rounded-tag bg-accent px-1 text-center text-[11px] leading-[17px] text-accent-ink">{unread > 99 ? "99+" : unread}</span> : null}
       </button>
-
       {open ? (
-        <div className="panel absolute right-0 z-40 mt-2 w-[340px] overflow-hidden animate-pop">
-          <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <p className="text-[13.5px] font-semibold">{t("nt.title")}</p>
-            <button
-              onClick={() => markRead()}
-              disabled={pending || unread === 0}
-              className="btn btn-ghost btn-sm"
-            >
-              {pending ? <Loader2 size={12} className="animate-spin" /> : <CheckCheck size={12} />}
-              {t("nt.markAllRead")}
+        <div className="panel panel-solid absolute right-0 z-40 mt-2 w-[min(380px,calc(100vw-24px))] animate-pop overflow-hidden max-sm:fixed max-sm:inset-x-3 max-sm:w-auto">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
+            <p className="text-[16px] font-semibold">{t("nt.title")}</p>
+            <button type="button" onClick={markAll} disabled={unread === 0} className="btn btn-ghost btn-sm">
+              <CheckCheck size={15} /> {t("nt.markAllRead")}
             </button>
           </div>
-          <div className="max-h-[54vh] overflow-y-auto">
+          <div className="max-h-[60vh] overflow-y-auto">
             {items === null ? (
               <div className="space-y-2 p-4">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="skeleton h-12 w-full" />
+                {[0, 1, 2].map((row) => (
+                  <div key={row} className="skeleton h-11" />
                 ))}
               </div>
             ) : items.length === 0 ? (
-              <p className="px-5 py-8 text-center">
-                <span className="block text-[13px] font-medium">{t("nt.empty")}</span>
-                <span className="mt-1 block text-[11.5px] text-faint">{t("nt.emptyDesc")}</span>
-              </p>
+              <p className="px-4 py-7 text-[14px] text-muted">{t("nt.emptyDesc")}</p>
             ) : (
-              <ul className="divide-y divide-line/70">
-                {items.map((item) => {
-                  const isUnread = !item.readAt;
-                  const content = (
-                    <li
-                      className={cn(
-                        "group relative flex gap-3 px-4 py-3 transition",
-                        isUnread ? "bg-accent/[0.05]" : "hover:bg-white/[0.02]",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "mt-1.5 size-1.5 shrink-0 rounded-full",
-                          isUnread ? "bg-accent" : "bg-line-strong",
-                        )}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className={cn("truncate text-[13px]", isUnread ? "font-semibold text-ink" : "text-muted")}>
-                          {item.title}
-                        </p>
-                        {item.body ? (
-                          <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-faint">
-                            {item.body}
-                          </p>
-                        ) : null}
-                        <p className="mt-1 font-mono text-[10px] text-faint">
-                          {relativeTime(item.createdAt)}
-                        </p>
-                      </div>
-                      {isUnread ? (
-                        <button
-                          onClick={(event) => {
-                            event.preventDefault();
-                            event.stopPropagation();
-                            void markRead(item.id);
-                          }}
-                          title={t("nt.markRead")}
-                          className="mt-1 rounded-md p-1 text-faint opacity-0 transition group-hover:opacity-100 hover:text-accent"
-                        >
-                          <Check size={13} />
-                        </button>
-                      ) : null}
-                    </li>
-                  );
-                  return item.href ? (
-                    <Link key={item.id} href={item.href} onClick={onClose}>
-                      {content}
-                    </Link>
-                  ) : (
-                    <div key={item.id}>{content}</div>
-                  );
-                })}
+              <ul className="divide-y divide-line">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" onClick={() => visit(item)} className={cn("flex w-full gap-3 px-4 py-2.5 text-left hover:bg-surface-2", item.readAt && "text-muted")}>
+                      <span className={cn("lamp mt-1.5", !item.readAt && "bg-accent")} />
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block text-[14px]", !item.readAt && "font-semibold")}>{item.title}</span>
+                        {item.body ? <span className="line-clamp-2 block text-[13px] text-muted">{item.body}</span> : null}
+                      </span>
+                      <Time value={item.createdAt} style="relative" className="shrink-0 text-[13px] text-muted" />
+                    </button>
+                  </li>
+                ))}
               </ul>
             )}
           </div>
@@ -218,662 +234,346 @@ function NotificationsMenu({
   );
 }
 
-/* ------------------------------------------------------------ locale switcher */
+function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: ReactNode; title: string }[]; onChange: (value: T) => void; label: string }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex rounded-control border border-line-strong p-0.5">
+      {options.map((option) => (
+        <button key={option.value} type="button" role="radio" aria-checked={option.value === value} aria-label={option.title} title={option.title} onClick={() => onChange(option.value)} className={cn("flex h-8 flex-1 items-center justify-center rounded-tag px-2.5 text-[13px] font-medium transition-colors", option.value === value ? "bg-surface-2 text-ink ring-1 ring-line-strong" : "text-muted hover:text-ink")}>
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
-function LocaleSwitcher() {
-  const { locale, setLocale, locales, meta, switching } = useI18n();
+function UserMenu({ user, roleLabel, initialTheme, statusPage }: { user: SessionUser; roleLabel: string; initialTheme: Theme; statusPage: boolean }) {
+  const { t, locale, setLocale } = useI18n();
   const [open, setOpen] = useState(false);
-  const containerRef = useDismiss(() => setOpen(false), open);
+  const [theme, setTheme] = useState(initialTheme);
+  const [leaving, setLeaving] = useState(false);
+  const ref = useDismiss(useCallback(() => setOpen(false), []), open);
+
+  // The system may change its theme while the console is open.
+  useEffect(() => {
+    if (theme !== "auto") return;
+    const system = window.matchMedia("(prefers-color-scheme: light)");
+    const follow = () => applyTheme("auto");
+    system.addEventListener("change", follow);
+    return () => system.removeEventListener("change", follow);
+  }, [theme]);
+
+  const logout = async () => {
+    setLeaving(true);
+    await api("/api/auth/logout", { method: "POST" });
+    window.location.assign("/login");
+  };
 
   return (
-    <div className="relative" ref={containerRef}>
-      <button
-        onClick={() => setOpen((value) => !value)}
-        aria-label="Language"
-        className={cn(
-          "flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[12px] transition",
-          open
-            ? "border-accent/50 bg-accent/10 text-accent"
-            : "border-line bg-surface/60 text-muted hover:text-ink",
-        )}
-      >
-        {switching ? <Loader2 size={13} className="animate-spin" /> : <Globe size={13} />}
-        <span className="font-mono">{meta[locale].short}</span>
+    <div className="relative" ref={ref}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={user.name} className="flex rounded-control">
+        <Avatar name={user.name} accent={user.accent} size={34} />
       </button>
       {open ? (
-        <div className="panel absolute right-0 z-40 mt-2 w-44 overflow-hidden p-1.5 animate-pop">
-          {locales.map((option) => (
-            <button
-              key={option}
-              onClick={() => {
-                setOpen(false);
-                if (option !== locale) setLocale(option);
+        <div className="panel panel-solid absolute right-0 z-40 mt-2 w-64 animate-pop">
+          <div className="border-b border-line px-4 py-3">
+            <p className="truncate text-[15px] font-semibold">{user.name}</p>
+            <p className="truncate text-[13px] text-muted">{roleLabel}</p>
+          </div>
+          <div className="space-y-2 border-b border-line p-3">
+            <Segmented
+              label={t("common.theme")}
+              value={theme}
+              onChange={(next) => {
+                setTheme(next);
+                applyTheme(next);
               }}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] transition",
-                option === locale ? "bg-accent/12 text-ink" : "text-muted hover:bg-white/5",
-              )}
-            >
-              <span
-                className={cn(
-                  "flex size-6 shrink-0 items-center justify-center rounded-md border font-mono text-[10.5px] font-semibold",
-                  option === locale
-                    ? "border-accent/40 bg-accent/15 text-accent"
-                    : "border-line bg-surface-2 text-faint",
-                )}
-              >
-                {meta[option].short}
-              </span>
-              <span className="flex-1">{meta[option].label}</span>
-              {option === locale ? <Check size={13} className="text-accent" /> : null}
+              options={[
+                { value: "auto", label: <SunMoon size={16} />, title: t("common.themeAuto") },
+                { value: "day", label: <Sun size={16} />, title: t("common.themeDay") },
+                { value: "night", label: <Moon size={16} />, title: t("common.themeNight") },
+              ]}
+            />
+            <Segmented<Locale> label={t("common.language")} value={locale} onChange={setLocale} options={LOCALES.map((option) => ({ value: option, label: LOCALE_META[option].short, title: LOCALE_META[option].label }))} />
+          </div>
+          <div className="p-2">
+            <Link href="/settings" onClick={() => setOpen(false)} className="nav-item">
+              <Settings2 size={ICON} /> {t("nav.settings")}
+            </Link>
+            {statusPage ? (
+              <a href="/status" target="_blank" rel="noreferrer" onClick={() => setOpen(false)} className="nav-item">
+                <Activity size={ICON} /> {t("st.title")}
+              </a>
+            ) : null}
+            <button type="button" onClick={logout} disabled={leaving} className="nav-item w-full">
+              {leaving ? <Loader2 size={ICON} className="animate-spin" /> : <LogOut size={ICON} />} {t("common.signOut")}
             </button>
-          ))}
+          </div>
         </div>
       ) : null}
     </div>
   );
 }
 
-/* -------------------------------------------------------------------- palette */
+/* --------------------------------------------------------------- palette */
 
-type SearchResults = {
-  runbooks: { slug: string; title: string; category: string }[];
-  incidents: { id: number; ref: string; title: string; status: string }[];
-  services: { slug: string; name: string; status: string }[];
-};
+type Shortcut = { letter: string; href: string; label: string; section?: SectionKey };
+const SHORTCUTS: Shortcut[] = [
+  { letter: "D", href: "/", label: "nav.deck" },
+  { letter: "T", href: "/tasks", label: "nav.tasks", section: "tasks" },
+  { letter: "N", href: "/notes", label: "nav.notes", section: "notes" },
+  { letter: "R", href: "/runbooks", label: "nav.runbooks", section: "runbooks" },
+  { letter: "X", href: "/sheets", label: "nav.sheets", section: "sheets" },
+  { letter: "I", href: "/incidents/new", label: "inc.declare", section: "incidents" },
+];
 
-const EMPTY_RESULTS: SearchResults = { runbooks: [], incidents: [], services: [] };
+/** Only the shortcuts that lead somewhere this person may go. */
+function useShortcuts() {
+  const { open, can } = useConsole();
+  return SHORTCUTS.filter(({ letter, section }) => (!section || open.has(section)) && (letter !== "I" || can.incident));
+}
 
-function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
+function Palette({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const router = useRouter();
-  const containerRef = useDismiss(onClose, open);
+  const sections = useNavigation();
+  const shortcuts = useShortcuts();
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResults>(EMPTY_RESULTS);
-  const [loading, setLoading] = useState(false);
+  const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: "", hits: [] });
   const [cursor, setCursor] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const text = query.trim();
 
   useEffect(() => {
-    if (open) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- resets dialog state on open
-      setQuery("");
-      setResults(EMPTY_RESULTS);
-      setCursor(0);
-      const id = setTimeout(() => inputRef.current?.focus(), 30);
-      return () => clearTimeout(id);
-    }
-  }, [open]);
+    dialog.current?.showModal();
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (text.length < 2) return;
     const controller = new AbortController();
     const id = setTimeout(async () => {
-      if (query.trim().length < 2) {
-        setResults(EMPTY_RESULTS);
-        return;
-      }
-      setLoading(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {
-          signal: controller.signal,
-        });
-        if (res.ok) setResults((await res.json()) as SearchResults);
+        const response = await fetch(`/api/search?q=${encodeURIComponent(text)}`, { signal: controller.signal });
+        if (response.ok) setFound({ query: text, hits: ((await response.json()) as { results: SearchHit[] }).results });
       } catch {
-        /* aborted */
-      } finally {
-        setLoading(false);
+        /* superseded by the next keystroke */
       }
-    }, 180);
+    }, 150);
     return () => {
       clearTimeout(id);
       controller.abort();
     };
-  }, [query, open]);
+  }, [text]);
 
-  const flat = useMemo(
-    () => [
-      ...results.runbooks.map((r) => ({
-        key: `r-${r.slug}`,
-        group: t("cmd.runbooks"),
-        label: r.title,
-        meta: r.category,
-        href: `/runbooks/${r.slug}`,
-      })),
-      ...results.incidents.map((i) => ({
-        key: `i-${i.id}`,
-        group: t("cmd.incidents"),
-        label: `${i.ref} · ${i.title}`,
-        meta: i.status,
-        href: `/incidents/${i.id}`,
-      })),
-      ...results.services.map((s) => ({
-        key: `s-${s.slug}`,
-        group: t("cmd.services"),
-        label: s.name,
-        meta: s.status,
-        href: `/services/${s.slug}`,
-      })),
-    ],
-    [results, t],
-  );
+  const pages = sections
+    .flatMap((section) => section.items)
+    .filter((item) => item.label.toLowerCase().includes(text.toLowerCase()))
+    .map((item) => ({ key: item.href, href: item.href, title: item.label, hint: null as string | null, kind: "page" }));
+  const hits = text.length >= 2 ? found.hits.map((hit, index) => ({ ...hit, key: `${hit.kind}-${index}` })) : [];
+  const rows = [...hits, ...pages];
+  const searching = text.length >= 2 && found.query !== text;
+  const active = Math.min(cursor, Math.max(rows.length - 1, 0));
 
-  const go = useCallback(
-    (href: string) => {
-      onClose();
-      router.push(href);
-    },
-    [onClose, router],
-  );
-
-  if (!open) return null;
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 p-4 pt-[12vh] backdrop-blur-sm animate-fade-in">
-      <div className="panel w-full max-w-xl overflow-hidden animate-pop" ref={containerRef}>
-        <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-          <Search size={16} className="text-accent" />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setCursor((c) => Math.min(c + 1, Math.max(flat.length - 1, 0)));
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setCursor((c) => Math.max(c - 1, 0));
-              } else if (e.key === "Enter" && flat[cursor]) {
-                e.preventDefault();
-                go(flat[cursor].href);
-              }
-            }}
-            placeholder={t("cmd.placeholder")}
-            className="w-full bg-transparent text-sm text-ink outline-none placeholder:text-faint"
-          />
-          {loading ? (
-            <span className="size-3 animate-spin rounded-full border border-accent border-t-transparent" />
-          ) : null}
-          <Kbd>esc</Kbd>
-        </div>
-        <div className="max-h-[46vh] overflow-y-auto p-2">
-          {query.trim().length < 2 ? (
-            <div className="px-3 py-2">
-              <p className="label mb-2">{t("cmd.quickJump")}</p>
-              {[
-                { label: t("cmd.goDashboard"), href: "/" },
-                { label: t("cmd.goOpenIncidents"), href: "/incidents?status=open" },
-                { label: t("cmd.goNewIncident"), href: "/incidents/new" },
-                { label: t("cmd.goRunbooks"), href: "/runbooks" },
-                { label: t("cmd.goOncall"), href: "/oncall" },
-                { label: t("cmd.goReminders"), href: "/reminders" },
-              ].map((item) => (
-                <button
-                  key={item.href}
-                  onClick={() => go(item.href)}
-                  className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] text-muted transition hover:bg-white/5 hover:text-ink"
-                >
-                  {item.label}
-                  <span className="font-mono text-[10px] text-faint">↵</span>
-                </button>
-              ))}
-            </div>
-          ) : flat.length === 0 ? (
-            <p className="px-3 py-6 text-center text-xs text-faint">
-              {t("cmd.noMatch", { query })}
-            </p>
-          ) : (
-            flat.map((item, index) => (
-              <button
-                key={item.key}
-                onMouseEnter={() => setCursor(index)}
-                onClick={() => go(item.href)}
-                className={cn(
-                  "flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-[13px] transition",
-                  index === cursor ? "bg-accent/12 text-ink" : "text-muted hover:bg-white/5",
-                )}
-              >
-                <span className="min-w-0 truncate">
-                  <span className="label mr-2">{item.group}</span>
-                  {item.label}
-                </span>
-                <span className="shrink-0 font-mono text-[10px] text-faint">{item.meta}</span>
-              </button>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------- sidebar */
-
-function SidebarContent({
-  user,
-  openIncidents,
-  sev1,
-  collapsed,
-  canManageTeam,
-  canManageIntegrations,
-  onNavigate,
-}: {
-  user: SessionUser;
-  openIncidents: number;
-  sev1: number;
-  collapsed: boolean;
-  canManageTeam: boolean;
-  canManageIntegrations: boolean;
-  onNavigate?: () => void;
-}) {
-  const { t } = useI18n();
-  const pathname = usePathname();
-
-  const sections: { title: string; items: NavItem[] }[] = [
-    {
-      title: t("nav.command"),
-      items: [
-        { href: "/", labelKey: "nav.dashboard", icon: <LayoutDashboard size={16} />, exact: true },
-        { href: "/incidents", labelKey: "nav.incidents", icon: <CircleAlert size={16} />, badge: openIncidents },
-        { href: "/reminders", labelKey: "rem.title", icon: <AlarmClock size={16} /> },
-      ],
-    },
-    {
-      title: t("nav.knowledge"),
-      items: [
-        { href: "/runbooks", labelKey: "nav.runbooks", icon: <BookOpen size={16} /> },
-        { href: "/services", labelKey: "nav.services", icon: <Boxes size={16} /> },
-      ],
-    },
-    {
-      title: t("nav.operations"),
-      items: [
-        { href: "/oncall", labelKey: "nav.oncall", icon: <Timer size={16} /> },
-        { href: "/activity", labelKey: "nav.activity", icon: <ActivityIcon size={16} /> },
-      ],
-    },
-    {
-      title: t("nav.account"),
-      items: [{ href: "/profile", labelKey: "nav.profile", icon: <UserCog size={16} /> }],
-    },
-  ];
-
-  if (canManageTeam || canManageIntegrations) {
-    const items: NavItem[] = [];
-    if (canManageTeam) items.push({ href: "/team", labelKey: "nav.team", icon: <ShieldCheck size={16} /> });
-    if (canManageIntegrations)
-      items.push({ href: "/integrations", labelKey: "nav.integrations", icon: <Webhook size={16} /> });
-    sections.push({ title: t("nav.administration"), items });
-  }
-
-  return (
-    <div className="flex h-full flex-col gap-6 p-4">
-      <Link href="/" onClick={onNavigate} className="group flex items-center gap-3 px-1">
-        <Brand size={36} showWordmark={!collapsed} subtitle={collapsed ? undefined : "self-hosted ops console"} />
-      </Link>
-
-      <nav className="flex-1 space-y-5 overflow-y-auto">
-        {sections.map((section) => (
-          <div key={section.title}>
-            {!collapsed && <p className="label mb-2 px-3">{section.title}</p>}
-            <div className="space-y-0.5">
-              {section.items.map((item) => {
-                const active = item.exact
-                  ? pathname === item.href
-                  : pathname === item.href || pathname.startsWith(`${item.href}/`);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={onNavigate}
-                    data-active={active}
-                    title={collapsed ? t(item.labelKey) : undefined}
-                    className="nav-item"
-                  >
-                    {item.icon}
-                    {!collapsed && <span className="flex-1 truncate">{t(item.labelKey)}</span>}
-                    {!collapsed && item.badge ? (
-                      <span
-                        className={cn(
-                          "rounded-full px-2 py-0.5 font-mono text-[10.5px] font-semibold",
-                          sev1 > 0
-                            ? "bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/30"
-                            : "bg-accent/15 text-accent ring-1 ring-accent/25",
-                        )}
-                      >
-                        {item.badge}
-                      </span>
-                    ) : null}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </nav>
-
-      {!collapsed && (
-        <div className="space-y-2">
-          <Link
-            href="/status"
-            target="_blank"
-            className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-canvas-2/70 px-3.5 py-2.5 text-[11.5px] text-muted transition hover:border-accent/40 hover:text-accent"
-          >
-            {t("nav.statusPage")}
-            <span className="font-mono text-[10px] text-faint">↗</span>
-          </Link>
-          <div className="rounded-2xl border border-line bg-canvas-2/70 p-3">
-            <div className="flex items-center gap-2 text-[11px] text-faint">
-              <ShieldCheck size={13} className="text-ok" />
-              <span className="font-mono">v1.2.0 · docker</span>
-            </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-faint">{t("nav.selfHosted")}</p>
-            <div className="mt-3 space-y-1 border-t border-line/70 pt-2.5 font-mono text-[10px] text-faint">
-              <p>
-                <Kbd>⌘K</Kbd> {t("sc.search")}
-              </p>
-              <p>
-                <Kbd>⇧I</Kbd> {t("sc.declare")}
-              </p>
-              <p>
-                <Kbd>⇧R</Kbd> {t("sc.shortcuts")}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------------------- topbar */
-
-function Topbar({
-  user,
-  openIncidents,
-  unread,
-  onMenu,
-  onSearch,
-  onNotifications,
-  notificationsOpen,
-}: {
-  user: SessionUser;
-  openIncidents: number;
-  unread: number;
-  onMenu: () => void;
-  onSearch: () => void;
-  onNotifications: () => void;
-  notificationsOpen: boolean;
-}) {
-  const { t } = useI18n();
-  const router = useRouter();
-  const clock = useClock();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
-  const menuRef = useDismiss(() => setMenuOpen(false), menuOpen);
-
-  const logout = async () => {
-    setLoggingOut(true);
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.replace("/login");
-    router.refresh();
+  const go = (href: string) => {
+    onClose();
+    router.push(href);
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-line/80 bg-canvas/80 backdrop-blur-xl">
-      <div className="flex h-14 items-center gap-2 px-4 sm:gap-3 sm:px-6">
-        <button onClick={onMenu} className="btn btn-ghost btn-sm lg:hidden" aria-label="Menu">
-          <Menu size={16} />
-        </button>
-
-        <button
-          onClick={onSearch}
-          className="group hidden items-center gap-2 rounded-xl border border-line bg-surface/70 px-3 py-1.5 text-xs text-faint transition hover:border-line-strong hover:text-muted sm:flex"
-        >
-          <Search size={13} />
-          <span>{t("common.searchEverything")}</span>
-          <span className="ml-6 flex items-center gap-1">
-            <Kbd>⌘</Kbd>
-            <Kbd>K</Kbd>
-          </span>
-        </button>
-
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
-          <div className="hidden items-center gap-2 rounded-xl border border-line bg-surface/60 px-3 py-1.5 md:flex">
-            <span className="label">utc</span>
-            <span className="font-mono text-xs text-ink tabular-nums">{clock}</span>
-          </div>
-
-          <Link
-            href="/incidents?status=open"
-            className="relative hidden size-9 items-center justify-center rounded-xl border border-line bg-surface/60 text-muted transition hover:text-ink sm:flex"
-            aria-label={t("nav.incidents")}
-          >
-            <CircleAlert size={15} />
-            {openIncidents > 0 ? (
-              <span className="absolute -right-1 -top-1 flex min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[10px] font-bold text-white">
-                {openIncidents}
-              </span>
-            ) : null}
-          </Link>
-
-          <NotificationsMenu
-            initialUnread={unread}
-            open={notificationsOpen}
-            onClose={() => onNotifications()}
-          />
-
-          <LocaleSwitcher />
-
-          <Link href="/incidents/new" className="btn btn-primary btn-sm">
-            <Plus size={15} />
-            <span className="hidden sm:inline">{t("inc.declare")}</span>
-            <span className="sm:hidden">INC</span>
-          </Link>
-
-          <div className="relative" ref={menuRef}>
-            <button
-              onClick={() => setMenuOpen((value) => !value)}
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              className={cn(
-                "flex items-center gap-2 rounded-xl border p-1 pr-2 transition",
-                menuOpen
-                  ? "border-accent/50 bg-accent/10"
-                  : "border-line bg-surface/60 hover:border-line-strong",
-              )}
-            >
-              <Avatar name={user.name} accent={user.accent} size={28} />
-              <span className="hidden max-w-24 truncate text-xs text-muted sm:block">{user.name}</span>
-            </button>
-            {menuOpen ? (
-              <div
-                role="menu"
-                className="panel absolute right-0 z-40 mt-2 w-56 overflow-hidden animate-pop"
-              >
-                <div className="border-b border-line px-4 py-3">
-                  <p className="truncate text-sm font-semibold">{user.name}</p>
-                  <p className="truncate text-xs text-faint">{user.email}</p>
-                  <p className="label mt-2">
-                    {user.role} {user.team ? `· ${user.team}` : ""}
-                  </p>
-                </div>
-                <div className="p-2">
-                  <Link
-                    href="/profile"
-                    onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-muted transition hover:bg-white/5 hover:text-ink"
-                  >
-                    <UserCog size={14} /> {t("nav.profile")}
-                  </Link>
-                  <Link
-                    href="/status"
-                    target="_blank"
-                    onClick={() => setMenuOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-3 py-2 text-[13px] text-muted transition hover:bg-white/5 hover:text-ink"
-                  >
-                    <CommandIcon size={14} /> {t("nav.statusPage")}
-                  </Link>
-                  <button
-                    onClick={logout}
-                    disabled={loggingOut}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[13px] text-rose-300 transition hover:bg-rose-500/10"
-                  >
-                    <LogOut size={14} />
-                    {loggingOut ? t("common.signingOut") : t("common.signOut")}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </div>
+    <dialog
+      ref={dialog}
+      onClose={onClose}
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+      aria-label={t("common.search")}
+      className="panel panel-solid mx-auto mt-[12vh] w-[min(640px,calc(100vw-24px))] max-w-none animate-pop overflow-hidden p-0"
+    >
+      <div className="flex items-center gap-3 border-b border-line px-4">
+        {searching ? <Loader2 size={18} className="animate-spin text-muted" /> : <Search size={18} className="text-muted" />}
+        <input
+          autoFocus
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setCursor(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              setCursor(Math.min(active + 1, rows.length - 1));
+            } else if (event.key === "ArrowUp") {
+              event.preventDefault();
+              setCursor(Math.max(active - 1, 0));
+            } else if (event.key === "Enter" && rows[active]) {
+              event.preventDefault();
+              go(rows[active].href);
+            }
+          }}
+          placeholder={t("cmd.placeholder")}
+          className="h-14 w-full bg-transparent text-[16px] outline-none placeholder:text-faint"
+        />
       </div>
-    </header>
+      <ul className="max-h-[50vh] overflow-y-auto p-2">
+        {rows.map((row, index) => (
+          <li key={row.key}>
+            <button type="button" onMouseMove={() => setCursor(index)} onClick={() => go(row.href)} className={cn("flex w-full items-baseline gap-3 rounded-control px-3 py-2.5 text-left", index === active && "bg-accent text-accent-ink")}>
+              <span className={cn("label w-20 shrink-0 truncate", index === active && "text-accent-ink")}>{t(`cmd.kind.${row.kind}`)}</span>
+              <span className="min-w-0 flex-1 truncate text-[14px]">{row.title}</span>
+              {row.hint ? <span className={cn("figure shrink-0 text-[12.5px]", index !== active && "text-muted")}>{row.hint}</span> : null}
+            </button>
+          </li>
+        ))}
+        {rows.length === 0 && !searching ? <li className="px-3 py-6 text-[14px] text-muted">{t("cmd.noMatch", { query: text })}</li> : null}
+      </ul>
+      <div className="hidden flex-wrap gap-x-5 gap-y-1.5 border-t border-line px-4 py-2.5 text-[13px] text-muted sm:flex">
+        {shortcuts.map(({ letter, label }) => (
+          <span key={letter}>
+            <Kbd>Shift {letter}</Kbd> {t(label)}
+          </span>
+        ))}
+      </div>
+    </dialog>
   );
 }
 
-/* ------------------------------------------------------------------- app shell */
+/* ----------------------------------------------------------------- shell */
 
-export function AppShell({
-  user,
-  locale,
-  openIncidents,
-  sev1,
-  unread,
-  canManageTeam,
-  canManageIntegrations,
-  children,
-}: {
+type ShellProps = {
   user: SessionUser;
-  locale: "uz" | "en" | "ru";
-  openIncidents: number;
-  sev1: number;
-  unread: number;
-  canManageTeam: boolean;
-  canManageIntegrations: boolean;
+  roleLabel: string;
+  theme: Theme;
+  /** Remembered per browser: a large monitor and a laptop want different things. */
+  collapsed: boolean;
+  statusPage: boolean;
+  /** The account's own choice, or the workspace default. */
+  effects: Effects;
+  workspaceName: string;
   children: ReactNode;
-}) {
-  const router = useRouter();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const pathname = usePathname();
+};
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- closes overlays on route change
-    setMobileOpen(false);
-    setNotificationsOpen(false);
-  }, [pathname]);
+function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspaceName, children }: ShellProps) {
+  const { t } = useI18n();
+  useLook(effects, user.preferences.density);
+  const { open, can } = useConsole();
+  const shortcuts = useShortcuts();
+  const declares = can.incident && open.has("incidents");
+  const router = useRouter();
+  const pathname = usePathname();
+  const [menu, setMenu] = useState<string | null>(null);
+  const [compact, setCompact] = useState(collapsed);
+  const [palette, setPalette] = useState(false);
+  // Bound to the path it was opened on, so navigating closes it.
+  const menuOpen = menu === pathname;
+  const toggleCompact = () => {
+    document.cookie = `${SIDEBAR_COOKIE}=${compact ? "full" : "compact"}; path=/; max-age=31536000; samesite=lax`;
+    setCompact(!compact);
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setPaletteOpen((value) => !value);
+        setPalette(true);
         return;
       }
-      if (event.key === "Escape") {
-        setPaletteOpen(false);
-        setNotificationsOpen(false);
-        return;
-      }
-      if (!event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-      if (target?.isContentEditable) return;
-
-      const shortcuts: Record<string, string> = {
-        I: "/incidents/new",
-        R: "/runbooks",
-        D: "/",
-        O: "/oncall",
-        A: "/reminders",
-      };
-      const href = shortcuts[event.key.toUpperCase()];
-      if (href) {
+      if (target?.closest("input, textarea, select, [contenteditable], dialog")) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === "/") {
         event.preventDefault();
-        router.push(href);
+        setPalette(true);
+        return;
+      }
+      if (!event.shiftKey) return;
+      // Physical key, so the shortcuts also work on a Russian or Uzbek layout.
+      const letter = /^Key([A-Z])$/.exec(event.code)?.[1];
+      const shortcut = shortcuts.find((candidate) => candidate.letter === letter);
+      if (shortcut) {
+        event.preventDefault();
+        router.push(shortcut.href);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router]);
+  }, [router, shortcuts]);
 
   return (
-    <I18nProvider locale={locale}>
-      <WebGLBackground />
-      <div className="flex min-h-dvh">
-        <aside
-          className={cn(
-            "sticky top-0 hidden h-dvh shrink-0 border-r border-line/80 bg-canvas-2/60 backdrop-blur-xl transition-[width] duration-300 lg:block",
-            collapsed ? "w-[76px]" : "w-[252px]",
-          )}
-        >
-          <div className="h-full overflow-hidden">
-            <SidebarContent
-              user={user}
-              openIncidents={openIncidents}
-              sev1={sev1}
-              collapsed={collapsed}
-              canManageTeam={canManageTeam}
-              canManageIntegrations={canManageIntegrations}
+    <div className="flex min-h-dvh">
+      <a href="#main" className="btn btn-primary fixed left-3 top-3 z-[80] -translate-y-20 focus:translate-y-0">
+        {t("common.skip")}
+      </a>
+      <aside className={cn("no-print sticky top-0 hidden h-dvh shrink-0 border-r border-line bg-canvas-2 lg:block", compact ? "w-[60px]" : "w-[232px]")}>
+        <Sidebar compact={compact} name={workspaceName} />
+      </aside>
+
+      {menuOpen ? (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="w-[276px] animate-fade-in border-r border-line bg-canvas-2">
+            <Sidebar
+              name={workspaceName}
+              onNavigate={() => setMenu(null)}
+              actions={
+                declares ? (
+                  <Link href="/incidents/new" onClick={() => setMenu(null)} className="btn btn-primary w-full sm:hidden">
+                    <Plus size={ICON} /> {t("inc.declare")}
+                  </Link>
+                ) : null
+              }
             />
           </div>
-          <button
-            onClick={() => setCollapsed((value) => !value)}
-            className="absolute -right-3 top-20 hidden size-6 items-center justify-center rounded-full border border-line bg-surface-2 text-faint transition hover:text-ink lg:flex"
-            aria-label="Toggle sidebar"
-          >
-            <ChevronsLeft size={13} className={cn("transition-transform", collapsed && "rotate-180")} />
+          <button type="button" className="scrim flex flex-1 items-start p-3 text-white" onClick={() => setMenu(null)} aria-label={t("common.close")}>
+            <X size={24} />
           </button>
-        </aside>
-
-        {mobileOpen ? (
-          <div className="fixed inset-0 z-40 flex lg:hidden">
-            <div className="w-[264px] border-r border-line bg-canvas-2 animate-fade-in">
-              <SidebarContent
-                user={user}
-                openIncidents={openIncidents}
-                sev1={sev1}
-                collapsed={false}
-                canManageTeam={canManageTeam}
-                canManageIntegrations={canManageIntegrations}
-                onNavigate={() => setMobileOpen(false)}
-              />
-            </div>
-            <div
-              className="flex-1 bg-black/70 backdrop-blur-sm"
-              onClick={() => setMobileOpen(false)}
-            >
-              <button className="btn btn-ghost btn-sm m-4" aria-label="Close navigation">
-                <X size={16} />
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Topbar
-            user={user}
-            openIncidents={openIncidents}
-            unread={unread}
-            onMenu={() => setMobileOpen(true)}
-            onSearch={() => setPaletteOpen(true)}
-            onNotifications={() => setNotificationsOpen((value) => !value)}
-            notificationsOpen={notificationsOpen}
-          />
-          <main className="relative flex-1">
-            <div className="pointer-events-none absolute inset-x-0 top-0 h-72 aurora-strong opacity-60" />
-            <div key={pathname} className="page-enter relative mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 sm:py-8">
-              {children}
-            </div>
-          </main>
         </div>
+      ) : null}
 
-        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-canvas px-3 sm:px-6">
+          <button type="button" onClick={() => setMenu(pathname)} className="btn btn-ghost px-2.5 lg:hidden" aria-label={t("common.menu")}>
+            <Menu size={ICON} />
+          </button>
+          <button type="button" onClick={toggleCompact} aria-pressed={compact} className="hidden rounded-control p-2 text-muted transition-colors hover:bg-surface-2 hover:text-ink lg:block" aria-label={t("common.toggleSidebar")}>
+            <PanelLeft size={18} />
+          </button>
+          <button type="button" onClick={() => setPalette(true)} aria-label={t("common.search")} className="btn btn-ghost gap-2.5 px-2.5 text-muted sm:w-72 sm:min-w-32 sm:shrink">
+            <Search size={ICON} />
+            <span className="hidden flex-1 text-left sm:inline">{t("common.search")}</span>
+            <span className="hidden sm:inline">
+              <Kbd>Ctrl K</Kbd>
+            </span>
+          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Clock />
+            {open.has("alerts") ? <AlarmIndicator /> : null}
+            <Notifications />
+            {declares ? (
+              <Link href="/incidents/new" aria-label={t("inc.declare")} className="btn btn-ghost max-sm:hidden">
+                <CircleAlert size={ICON} className="text-danger" /> <span className="hidden whitespace-nowrap xl:inline">{t("inc.declare")}</span>
+              </Link>
+            ) : null}
+            <UserMenu user={user} roleLabel={roleLabel} initialTheme={theme} statusPage={statusPage} />
+          </div>
+        </header>
+        <main id="main" className="enter mx-auto w-full max-w-[1440px] flex-1 px-3 py-5 sm:px-6 sm:py-7">
+          {children}
+        </main>
       </div>
+
+      {palette ? <Palette onClose={() => setPalette(false)} /> : null}
+    </div>
+  );
+}
+
+type AppShellProps = ShellProps & { locale: Locale; pulse: Pulse; open: SectionKey[]; can: Abilities };
+
+export function AppShell({ locale, pulse, open, can, ...props }: AppShellProps) {
+  return (
+    <I18nProvider locale={locale} timeZone={props.user.timezone}>
+      <ToastProvider>
+        <ConsoleProvider open={open} hidden={props.user.preferences.hidden} can={can}>
+          <PulseProvider initial={pulse}>
+            <Frame {...props} />
+          </PulseProvider>
+        </ConsoleProvider>
+      </ToastProvider>
     </I18nProvider>
   );
 }

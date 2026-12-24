@@ -1,295 +1,168 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Check, Copy, Download, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Download, Loader2, ShieldCheck } from "lucide-react";
+import { encode } from "uqr";
+import { ErrorNote, Field, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
-import { api } from "@/lib/client";
-import { cn } from "@/lib/utils";
+import { CopyButton } from "@/components/secret";
 
-type Status = { enabled: boolean; pending: boolean };
+const URL_TOTP = "/api/profile/totp";
 
-function downloadBackupCodes(codes: string[]) {
-  const blob = new Blob(
-    [`OpsDeckBook recovery codes — generated ${new Date().toISOString()}\n\n${codes.join("\n")}\n`],
-    { type: "text/plain" },
+/** Drawn dark on white in both themes: phone cameras need the contrast. */
+function QrCode({ value, label }: { value: string; label: string }) {
+  const { size, path } = useMemo(() => {
+    const qr = encode(value, { border: 3 });
+    let path = "";
+    qr.data.forEach((row, y) => row.forEach((dark, x) => (path += dark ? `M${x} ${y}h1v1h-1z` : "")));
+    return { size: qr.size, path };
+  }, [value]);
+  return (
+    <svg viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges" className="size-52 shrink-0 rounded-control border border-line-strong">
+      <rect width={size} height={size} fill="#fff" />
+      <path d={path} fill="#0b1020" />
+    </svg>
   );
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "opsdeckbook-recovery-codes.txt";
-  a.click();
+}
+
+function download(codes: string[]) {
+  const url = URL.createObjectURL(new Blob([`OpsDeckBook\n${codes.join("\n")}\n`], { type: "text/plain" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "opsdeckbook-recovery-codes.txt";
+  link.click();
   URL.revokeObjectURL(url);
 }
 
-export function ProfileTotp() {
+export function ProfileTotp({ enabled }: { enabled: boolean }) {
   const { t } = useI18n();
-  const router = useRouter();
-  const [status, setStatus] = useState<Status | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const [setupSecret, setSetupSecret] = useState<string | null>(null);
-  const [confirmCode, setConfirmCode] = useState("");
-  const [copied, setCopied] = useState(false);
-
-  const [disablePassword, setDisablePassword] = useState("");
-  const [showDisable, setShowDisable] = useState(false);
-
-  const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
-  const [regenPassword, setRegenPassword] = useState("");
-  const [showRegen, setShowRegen] = useState(false);
-
-  const load = async () => {
-    const result = await api<Status>("/api/profile/totp");
-    if (result.ok) setStatus(result.data);
-  };
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
-    void load();
-  }, []);
-
-  const startSetup = async () => {
-    setPending("setup");
+  const { run, pending, error, setError } = useAction();
+  const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [asking, setAsking] = useState<"disable" | "regenerate-backup-codes" | null>(null);
+  const [value, setValue] = useState("");
+  const spinner = pending ? <Loader2 size={15} className="animate-spin" /> : null;
+  const reset = () => {
+    setSetup(null);
+    setAsking(null);
+    setValue("");
     setError(null);
-    const result = await api<{ secret: string }>("/api/profile/totp", {
-      method: "POST",
-      body: { action: "setup" },
-    });
-    setPending(null);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setSetupSecret(result.data.secret);
   };
 
-  const confirmEnable = async () => {
-    setPending("enable");
-    setError(null);
-    const result = await api<{ backupCodes: string[] }>("/api/profile/totp", {
-      method: "POST",
-      body: { action: "enable", code: confirmCode },
-    });
-    setPending(null);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setSetupSecret(null);
-    setConfirmCode("");
-    setBackupCodes(result.data.backupCodes);
-    await load();
-    router.refresh();
-  };
-
-  const disable = async () => {
-    setPending("disable");
-    setError(null);
-    const result = await api<{ ok: true }>("/api/profile/totp", {
-      method: "POST",
-      body: { action: "disable", password: disablePassword },
-    });
-    setPending(null);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setShowDisable(false);
-    setDisablePassword("");
-    await load();
-    router.refresh();
-  };
-
-  const regenerate = async () => {
-    setPending("regenerate-backup-codes");
-    setError(null);
-    const result = await api<{ backupCodes: string[] }>("/api/profile/totp", {
-      method: "POST",
-      body: { action: "regenerate-backup-codes", password: regenPassword },
-    });
-    setPending(null);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    setShowRegen(false);
-    setRegenPassword("");
-    setBackupCodes(result.data.backupCodes);
-  };
-
-  return (
-    <div className="panel overflow-hidden">
-      <div className="flex items-center gap-3 border-b border-line px-5 py-4">
-        <span
-          className={cn(
-            "flex size-8 items-center justify-center rounded-lg ring-1",
-            status?.enabled
-              ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30"
-              : "bg-amber-400/15 text-amber-300 ring-amber-400/30",
-          )}
-        >
-          {status?.enabled ? <ShieldCheck size={15} /> : <ShieldOff size={15} />}
-        </span>
-        <div>
-          <p className="text-[15px] font-semibold">{t("pr.totpTitle")}</p>
-          <p className="mt-0.5 text-[12px] text-faint">{t("pr.totpDesc")}</p>
+  if (codes) {
+    return (
+      <div className="space-y-3 p-4">
+        <p className="max-w-[62ch] text-[14.5px]">{t("2fa.codesHint")}</p>
+        <ul className="grid max-w-md grid-cols-2 gap-x-6 gap-y-1 rounded-control border-2 border-solar bg-solar/12 p-3.5 font-mono text-[15px]">
+          {codes.map((code) => (
+            <li key={code}>{code}</li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap gap-2">
+          <CopyButton text={codes.join("\n")} />
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => download(codes)}>
+            <Download size={14} /> {t("2fa.download")}
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCodes(null)}>
+            {t("2fa.codesSaved")}
+          </button>
         </div>
-        <span className="ml-auto">
-          {status === null ? (
-            <Loader2 size={14} className="animate-spin text-faint" />
-          ) : status.enabled ? (
-            <span className="chip bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30">
-              <span className="size-1.5 rounded-full bg-emerald-400" /> {t("pr.totpEnabled")}
-            </span>
-          ) : (
-            <span className="chip bg-amber-400/15 text-amber-300 ring-1 ring-amber-400/30">
-              {t("pr.totpDisabled")}
-            </span>
-          )}
-        </span>
       </div>
+    );
+  }
 
-      <div className="space-y-4 p-5">
-        {backupCodes ? (
-          <div className="space-y-3 rounded-2xl border border-accent/40 bg-accent/[0.07] p-4">
-            <p className="label">{t("pr.totpBackupTitle")}</p>
-            <p className="text-[12px] leading-relaxed text-muted">{t("pr.totpBackupDesc")}</p>
-            <div className="grid grid-cols-2 gap-2 font-mono text-[12.5px] text-accent">
-              {backupCodes.map((c) => (
-                <code key={c} className="rounded-lg border border-line bg-canvas px-2.5 py-1.5">
-                  {c}
-                </code>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <button onClick={() => downloadBackupCodes(backupCodes)} className="btn btn-ghost btn-sm">
-                <Download size={13} />
-                {t("pr.totpBackupDownload")}
-              </button>
-              <button onClick={() => setBackupCodes(null)} className="btn btn-primary btn-sm">
-                {t("pr.totpDone")}
-              </button>
+  if (setup) {
+    return (
+      <form
+        className="flex flex-wrap gap-6 p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run<{ backupCodes: string[] }>(URL_TOTP, { method: "POST", body: { action: "enable", code: value } }, {
+            then: (data) => {
+              reset();
+              setCodes(data.backupCodes);
+            },
+          });
+        }}
+      >
+        <QrCode value={setup.uri} label={t("2fa.qr")} />
+        <div className="min-w-0 flex-1 basis-72 space-y-4">
+          <p className="text-[14.5px]">{t("2fa.scan")}</p>
+          <div>
+            <p className="label">{t("2fa.manual")}</p>
+            <div className="mt-1 flex items-center gap-2">
+              <code className="break-all font-mono text-[14px]">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
+              <CopyButton text={setup.secret} />
             </div>
           </div>
-        ) : setupSecret ? (
-          <div className="space-y-3 rounded-2xl border border-accent/40 bg-accent/[0.07] p-4">
-            <p className="text-[12.5px] leading-relaxed text-muted">{t("pr.totpSetupStep1")}</p>
-            <div className="flex items-center gap-2">
-              <code className="flex-1 overflow-x-auto rounded-lg border border-line bg-canvas px-3 py-2.5 font-mono text-[13px] tracking-[0.08em] text-accent">
-                {setupSecret}
-              </code>
-              <button
-                onClick={() => {
-                  void navigator.clipboard?.writeText(setupSecret);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 1800);
-                }}
-                className="btn btn-ghost btn-sm"
-              >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                {copied ? t("common.copied") : t("common.copy")}
-              </button>
-            </div>
-            <p className="text-[12.5px] leading-relaxed text-muted">{t("pr.totpSetupStep2")}</p>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                value={confirmCode}
-                onChange={(e) => setConfirmCode(e.target.value)}
-                className="input flex-1 font-mono tracking-[0.2em]"
-                placeholder="000000"
-              />
-              <button onClick={confirmEnable} disabled={pending !== null || confirmCode.length !== 6} className="btn btn-primary btn-sm">
-                {pending === "enable" ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
-                {t("pr.totpConfirm")}
-              </button>
-            </div>
-            <button
-              onClick={() => {
-                setSetupSecret(null);
-                setConfirmCode("");
-              }}
-              className="text-[11px] text-muted link-underline"
-            >
-              {t("pr.totpCancel")}
+          <Field label={t("2fa.enterCode")}>
+            <input required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} className="input figure w-40 text-[19px]" value={value} onChange={(event) => setValue(event.target.value.replace(/\D/g, ""))} />
+          </Field>
+          <ErrorNote>{error}</ErrorNote>
+          <div className="flex gap-2">
+            <button type="submit" disabled={pending} className="btn btn-primary">
+              {spinner} {t("2fa.enable")}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={reset}>
+              {t("common.cancel")}
             </button>
           </div>
-        ) : status?.enabled ? (
-          <div className="flex flex-wrap gap-2">
-            {showRegen ? (
-              <div className="w-full space-y-2 rounded-2xl border border-line bg-canvas/60 p-4">
-                <p className="text-[12px] text-muted">
-                  {t("pr.totpRegenerateWarning")}
-                </p>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={regenPassword}
-                  onChange={(e) => setRegenPassword(e.target.value)}
-                  className="input w-full"
-                  placeholder={t("pr.currentPassword")}
-                />
-                <div className="flex gap-2">
-                  <button onClick={regenerate} disabled={pending !== null || !regenPassword} className="btn btn-primary btn-sm">
-                    {pending === "regenerate-backup-codes" ? <Loader2 size={13} className="animate-spin" /> : null}
-                    {t("pr.totpConfirm")}
-                  </button>
-                  <button onClick={() => setShowRegen(false)} className="btn btn-ghost btn-sm">
-                    {t("pr.totpCancel")}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button onClick={() => setShowRegen(true)} className="btn btn-ghost btn-sm">
-                {t("pr.totpRegenerateBackup")}
-              </button>
-            )}
+        </div>
+      </form>
+    );
+  }
 
-            {showDisable ? (
-              <div className="w-full space-y-2 rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4">
-                <p className="text-[12px] text-muted">{t("pr.totpDisableConfirm")}</p>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={disablePassword}
-                  onChange={(e) => setDisablePassword(e.target.value)}
-                  className="input w-full"
-                  placeholder={t("pr.currentPassword")}
-                />
-                <div className="flex gap-2">
-                  <button onClick={disable} disabled={pending !== null || !disablePassword} className="btn btn-primary btn-sm text-rose-200">
-                    {pending === "disable" ? <Loader2 size={13} className="animate-spin" /> : null}
-                    {t("pr.totpDisable")}
-                  </button>
-                  <button onClick={() => setShowDisable(false)} className="btn btn-ghost btn-sm">
-                    {t("pr.totpCancel")}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button onClick={() => setShowDisable(true)} className="btn btn-ghost btn-sm text-rose-300">
-                <ShieldOff size={13} />
-                {t("pr.totpDisable")}
-              </button>
-            )}
-          </div>
-        ) : (
-          <button onClick={startSetup} disabled={pending !== null} className="btn btn-primary btn-sm">
-            {pending === "setup" ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
-            {t("pr.totpEnable")}
-          </button>
-        )}
-
-        {error ? (
-          <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-[12px] text-rose-200">
-            {error}
-          </p>
-        ) : null}
+  if (!enabled) {
+    return (
+      <div className="space-y-3 p-4">
+        <button type="button" disabled={pending} className="btn btn-primary" onClick={() => void run<{ secret: string; uri: string }>(URL_TOTP, { method: "POST", body: { action: "setup" } }, { then: setSetup })}>
+          {pending ? spinner : <ShieldCheck size={16} />} {t("2fa.turnOn")}
+        </button>
+        <ErrorNote>{error}</ErrorNote>
       </div>
+    );
+  }
+
+  if (asking) {
+    return (
+      <form
+        className="max-w-md space-y-4 p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void run<{ backupCodes?: string[] }>(URL_TOTP, { method: "POST", body: { action: asking, password: value } }, {
+            toast: asking === "disable" ? t("2fa.disabled") : undefined,
+            then: (data) => {
+              reset();
+              if (data.backupCodes) setCodes(data.backupCodes);
+            },
+          });
+        }}
+      >
+        <p className="text-[14.5px]">{t(asking === "disable" ? "2fa.disableHint" : "2fa.regenerateHint")}</p>
+        <Field label={t("pw.current")}>
+          <input required autoFocus type="password" autoComplete="current-password" className="input" value={value} onChange={(event) => setValue(event.target.value)} />
+        </Field>
+        <ErrorNote>{error}</ErrorNote>
+        <div className="flex gap-2">
+          <button type="submit" disabled={pending} className={asking === "disable" ? "btn btn-danger" : "btn btn-primary"}>
+            {spinner} {t(asking === "disable" ? "2fa.turnOff" : "2fa.regenerate")}
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={reset}>
+            {t("common.cancel")}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2 p-4">
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAsking("regenerate-backup-codes")}>
+        {t("2fa.regenerate")}
+      </button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAsking("disable")}>
+        {t("2fa.turnOff")}
+      </button>
     </div>
   );
 }

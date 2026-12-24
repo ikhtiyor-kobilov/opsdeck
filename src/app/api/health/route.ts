@@ -1,32 +1,25 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { ensureBootstrap } from "@/lib/bootstrap";
+import { createLogger, serializeError } from "@/lib/logger";
+import { APP_VERSION } from "@/lib/version";
 
 export const dynamic = "force-dynamic";
 
+/** Readiness: 200 when the database answers, 503 otherwise. Public, so it says nothing more. */
 export async function GET() {
   const startedAt = Date.now();
   try {
     await db.execute(sql`select 1`);
-    const bootstrap = await ensureBootstrap();
     return Response.json({
       ok: true,
       service: "opsdeckbook",
-      version: "1.2.0",
+      version: APP_VERSION,
       database: "connected",
-      bootstrap,
       latencyMs: Date.now() - startedAt,
       uptimeSeconds: Math.round(process.uptime()),
-      timestamp: new Date().toISOString(),
     });
   } catch (error) {
-    return Response.json(
-      {
-        ok: false,
-        service: "opsdeckbook",
-        error: error instanceof Error ? error.message : "unknown error",
-      },
-      { status: 500 },
-    );
+    createLogger("health").error("database check failed", { err: serializeError(error) });
+    return Response.json({ ok: false, service: "opsdeckbook", version: APP_VERSION, database: "unreachable" }, { status: 503 });
   }
 }

@@ -2,10 +2,12 @@ import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { json, readBody, withAuth } from "@/lib/api";
+import { editOf, json, readBody, withAuth } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
 import { isLocale } from "@/lib/dictionaries";
 import { LOCALE_COOKIE } from "@/lib/i18n";
+import { preferencesSchema } from "@/lib/preferences";
+import { isValidTimeZone } from "@/lib/time";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +18,11 @@ export const PATCH = withAuth(async ({ user, request }) => {
     z.object({
       name: z.string().min(2).max(80).optional(),
       team: z.string().max(80).nullable().optional(),
-      timezone: z.string().max(64).optional(),
+      timezone: z.string().refine(isValidTimeZone, "Unknown time zone").optional(),
       accent: z.enum(["cyan", "violet", "emerald", "amber", "rose"]).optional(),
       locale: z.enum(["uz", "en", "ru"]).optional(),
-      telegramChatId: z.string().max(64).nullable().optional(),
       telegramEnabled: z.boolean().optional(),
+      preferences: editOf(preferencesSchema).optional(),
     }),
   );
 
@@ -32,9 +34,8 @@ export const PATCH = withAuth(async ({ user, request }) => {
       timezone: input.timezone ?? user.timezone,
       accent: input.accent ?? user.accent,
       locale: input.locale ?? user.locale,
-      telegramChatId:
-        input.telegramChatId === undefined ? user.telegramChatId : input.telegramChatId,
       telegramEnabled: input.telegramEnabled ?? undefined,
+      preferences: input.preferences ? { ...user.preferences, ...input.preferences } : undefined,
     })
     .where(eq(users.id, user.id))
     .returning({
@@ -45,6 +46,7 @@ export const PATCH = withAuth(async ({ user, request }) => {
       accent: users.accent,
       locale: users.locale,
       telegramChatId: users.telegramChatId,
+      preferences: users.preferences,
     });
 
   if (input.locale && isLocale(input.locale)) {

@@ -1,0 +1,8 @@
+# These run or are parsed inside Linux containers, so they keep LF on every machine.
+*.sh        text eol=lf
+*.mjs       text eol=lf
+*.sql       text eol=lf
+*.yml       text eol=lf
+Dockerfile  text eol=lf
+Caddyfile   text eol=lf
+Makefile    text eol=lf

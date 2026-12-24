@@ -1,48 +1,37 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { incidentUpdates, incidents } from "@/db/schema";
-import { apiError, json, readBody, withWriter } from "@/lib/api";
+import { apiError, idParam, json, readBody, withPermission } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
+import { announceStatusChange } from "@/lib/incidents";
 import { updateSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ id: string }> };
-
-export const POST = withWriter(async ({ user, request, params }) => {
-  const { id } = await params;
-  const incidentId = Number(id);
-  if (!Number.isInteger(incidentId)) return apiError("Invalid incident id", 400);
-
-  const existing = await db.select().from(incidents).where(eq(incidents.id, incidentId)).limit(1);
-  const incident = existing[0];
-  if (!incident) return apiError("Incident not found", 404);
-
+export const POST = withPermission("incident:command", async ({ user, request, params }) => {
+  const incidentId = idParam(params);
   const input = await readBody(request, updateSchema);
 
-  const [created] = await db
-    .insert(incidentUpdates)
-    .values({
-      incidentId,
-      authorId: user.id,
-      authorName: user.name,
-      status: input.status ?? incident.status,
-      body: input.body,
-    })
-    .returning();
-
-  const statusChanged = input.status && input.status !== incident.status;
-
-  if (statusChanged) {
-    await db
+  const result = await db.transaction(async (tx) => {
+    const [incident] = await tx.select().from(incidents).where(eq(incidents.id, incidentId)).for("update").limit(1);
+    if (!incident) return null;
+    const status = input.status ?? incident.status;
+    const [update] = await tx
+      .insert(incidentUpdates)
+      .values({ incidentId, authorId: user.id, authorName: user.name, status, body: input.body })
+      .returning();
+    const [updated] = await tx
       .update(incidents)
       .set({
-        status: input.status,
-        resolvedAt: input.status === "resolved" ? new Date() : null,
+        status,
+        resolvedAt: status === incident.status ? incident.resolvedAt : status === "resolved" ? new Date() : null,
         updatedAt: new Date(),
       })
-      .where(eq(incidents.id, incidentId));
-  }
+      .where(eq(incidents.id, incidentId))
+      .returning();
+    return { update, updated: updated!, previous: incident.status };
+  });
+  if (!result) return apiError("Incident not found", 404);
 
   await logActivity({
     actorId: user.id,
@@ -50,9 +39,9 @@ export const POST = withWriter(async ({ user, request, params }) => {
     verb: "commented",
     entity: "incident",
     entityId: incidentId,
-    summary: `posted an update on ${incident.ref}`,
-    meta: statusChanged ? { to: input.status } : undefined,
+    summary: `posted an update on ${result.updated.ref}`,
   });
+  await announceStatusChange(result.updated, result.previous, user);
 
-  return json({ update: created }, 201);
-}, "incident:command");
+  return json({ update: result.update }, 201);
+});

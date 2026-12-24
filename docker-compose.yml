@@ -38,6 +38,16 @@ services:
       OPSDECK_ADMIN_EMAIL: ${OPSDECK_ADMIN_EMAIL:?set OPSDECK_ADMIN_EMAIL in .env}
       OPSDECK_ADMIN_PASSWORD: ${OPSDECK_ADMIN_PASSWORD:?set OPSDECK_ADMIN_PASSWORD in .env}
       OPSDECK_INSECURE_COOKIES: ${OPSDECK_INSECURE_COOKIES:-false}
+      # Everything below is optional; see .env.example.
+      OPSDECK_TIMEZONE: ${OPSDECK_TIMEZONE:-UTC}
+      SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-720}
+      STATUS_PAGE_PUBLIC: ${STATUS_PAGE_PUBLIC:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      CRON_TOKEN: ${CRON_TOKEN:-}
+      DB_POOL_MAX: ${DB_POOL_MAX:-10}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
     ports:
       - "${APP_PORT:-3000}:3000"
     healthcheck:
@@ -49,21 +59,31 @@ services:
     networks:
       - opsdeck
 
-  # Optional TLS reverse proxy. Uncomment and put a Caddyfile next to this
-  # compose file to expose OpsDeckBook on https://ops.yourdomain.io.
-  # proxy:
-  #   image: caddy:2-alpine
-  #   restart: unless-stopped
-  #   depends_on: [app]
-  #   ports: ["80:80", "443:443"]
-  #   volumes:
-  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
-  #     - caddy-data:/data
-  #   networks: [opsdeck]
+  # TLS with an automatic certificate: docker compose --profile tls up -d
+  # Needs SITE_ADDRESS, APP_URL=https://<that name> and TRUST_PROXY=true in .env.
+  proxy:
+    image: caddy:2-alpine
+    profiles: [tls]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - opsdeck
 
 volumes:
   opsdeck-pgdata:
-  # caddy-data:
+  caddy-data:
+  caddy-config:
 
 networks:
   opsdeck:

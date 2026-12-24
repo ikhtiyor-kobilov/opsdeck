@@ -1,6 +1,12 @@
+import { sql } from "drizzle-orm";
+import type { SheetCells, SheetColumn } from "@/lib/knowledge/sheets";
+import type { DocumentKind, Visibility } from "@/lib/knowledge/options";
+import type { Track } from "@/lib/ops/options";
+import type { Preferences } from "@/lib/preferences";
 import {
   type AnyPgColumn,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -12,9 +18,40 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+/** Raw bytes. Base64 in a text column would take a third more space. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
 /* ------------------------------------------------------------------ enums */
 
-export const userRoleEnum = pgEnum("user_role", ["admin", "editor", "viewer"]);
+// `operator` = engineer: runs runbooks, works alerts, tasks and changes
+// without curating the knowledge base or access control.
+export const userRoleEnum = pgEnum("user_role", ["admin", "editor", "operator", "viewer"]);
+
+export const alertStatusEnum = pgEnum("alert_status", [
+  "firing",
+  "acknowledged",
+  "resolved",
+  "suppressed",
+]);
+
+export const alertSeverityEnum = pgEnum("alert_severity", ["critical", "warning", "info"]);
+
+export const changeStatusEnum = pgEnum("change_status", [
+  "draft",
+  "pending_approval",
+  "approved",
+  "rejected",
+  "in_progress",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+export const changeRiskEnum = pgEnum("change_risk", ["low", "medium", "high"]);
+
+export const changeTypeEnum = pgEnum("change_type", ["standard", "normal", "emergency"]);
+
+export const taskStatusEnum = pgEnum("task_status", ["todo", "in_progress", "blocked", "done"]);
 
 export const serviceTierEnum = pgEnum("service_tier", [
   "critical",
@@ -73,7 +110,12 @@ export const users = pgTable(
     accent: text("accent").notNull().default("cyan"),
     telegramChatId: text("telegram_chat_id"),
     telegramEnabled: boolean("telegram_enabled").notNull().default(false),
+    // Read through `readPreferences`, which fills in whatever is missing.
+    preferences: jsonb("preferences").$type<Partial<Preferences>>().notNull().default({}),
     passwordHash: text("password_hash").notNull(),
+    // Set whenever somebody else chose the password. Until it is changed the
+    // account can do nothing but change it.
+    mustChangePassword: boolean("must_change_password").notNull().default(false),
     active: boolean("active").notNull().default(true),
     // TOTP (RFC 6238) two-factor auth. `totpSecret` is written as soon as the
     // user opens the setup screen but `totpEnabled` only flips to true after
@@ -101,12 +143,64 @@ export const sessions = pgTable(
     userAgent: text("user_agent"),
     ip: text("ip"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // Sliding idle timeout: refreshed (throttled) on authenticated requests.
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [index("sessions_user_idx").on(table.userId)],
 );
+
+/**
+ * Personal API tokens for scripts, CI and chatbots. Only the sha256 hash is
+ * stored; the plaintext (`odk_…`) is shown exactly once at creation. A token
+ * acts as its owner (same role), optionally restricted to read-only methods.
+ */
+export const apiTokens = pgTable(
+  "api_tokens",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    readOnly: boolean("read_only").notNull().default(false),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("api_tokens_hash_key").on(table.tokenHash),
+    index("api_tokens_user_idx").on(table.userId),
+  ],
+);
+
+/**
+ * Password accepted, second factor still pending. Stored in Postgres (hashed)
+ * so the two login steps may be served by different replicas.
+ */
+export const loginChallenges = pgTable(
+  "login_challenges",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("login_challenges_expires_idx").on(table.expiresAt)],
+);
+
+/** Fixed-window counters shared by every replica. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(1),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+});
 
 /* -------------------------------------------------------------- services */
 
@@ -120,7 +214,8 @@ export const services = pgTable(
     tier: serviceTierEnum("tier").notNull().default("medium"),
     status: serviceStatusEnum("status").notNull().default("operational"),
     ownerTeam: text("owner_team"),
-    onCallChannel: text("on_call_channel"),
+    // The column kept its first name, so a rollback needs no migration.
+    channel: text("on_call_channel"),
     repoUrl: text("repo_url"),
     dashboardUrl: text("dashboard_url"),
     logsUrl: text("logs_url"),
@@ -145,6 +240,8 @@ export const runbooks = pgTable(
     summary: text("summary"),
     body: text("body").notNull().default(""),
     category: text("category").notNull().default("Operations"),
+    // Whose work this is: "devops" | "sre" | "sysadmin". Null = everybody's.
+    track: text("track").$type<Track>(),
     tags: text("tags").array().notNull().default([]),
     status: runbookStatusEnum("status").notNull().default("draft"),
     serviceId: integer("service_id").references(() => services.id, {
@@ -167,6 +264,7 @@ export const runbooks = pgTable(
   (table) => [
     uniqueIndex("runbooks_slug_key").on(table.slug),
     index("runbooks_service_idx").on(table.serviceId),
+    index("runbooks_track_idx").on(table.track),
   ],
 );
 
@@ -280,25 +378,6 @@ export const incidentUpdates = pgTable(
   (table) => [index("updates_incident_idx").on(table.incidentId)],
 );
 
-export const actionItems = pgTable(
-  "action_items",
-  {
-    id: serial("id").primaryKey(),
-    incidentId: integer("incident_id")
-      .notNull()
-      .references(() => incidents.id, { onDelete: "cascade" }),
-    title: text("title").notNull(),
-    owner: text("owner"),
-    priority: text("priority").notNull().default("medium"),
-    dueDate: timestamp("due_date", { withTimezone: true }),
-    done: boolean("done").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [index("action_items_incident_idx").on(table.incidentId)],
-);
-
 export const incidentAttachments = pgTable(
   "incident_attachments",
   {
@@ -340,30 +419,6 @@ export const incidentLinks = pgTable(
     index("incident_links_incident_idx").on(table.incidentId),
   ],
 );
-
-/* ---------------------------------------------------------------- on-call */
-
-export const oncallShifts = pgTable(
-  "oncall_shifts",
-  {
-    id: serial("id").primaryKey(),
-    rotation: text("rotation").notNull().default("Primary"),
-    userId: integer("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    serviceId: integer("service_id").references(() => services.id, {
-      onDelete: "set null",
-    }),
-    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
-    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [index("oncall_window_idx").on(table.startsAt, table.endsAt)],
-);
-
-/* --------------------------------------------------------------- activity */
 
 /* ------------------------------------------------------------------ RBAC */
 
@@ -471,6 +526,268 @@ export const webhooks = pgTable(
   (table) => [index("webhooks_active_idx").on(table.active)],
 );
 
+/* --------------------------------------------------- changes / maintenance */
+
+export const changes = pgTable(
+  "changes",
+  {
+    id: serial("id").primaryKey(),
+    ref: text("ref").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    kind: changeTypeEnum("kind").notNull().default("normal"),
+    risk: changeRiskEnum("risk").notNull().default("medium"),
+    status: changeStatusEnum("status").notNull().default("draft"),
+    serviceIds: integer("service_ids").array().notNull().default([]),
+    plannedStart: timestamp("planned_start", { withTimezone: true }).notNull(),
+    plannedEnd: timestamp("planned_end", { withTimezone: true }).notNull(),
+    actualStart: timestamp("actual_start", { withTimezone: true }),
+    actualEnd: timestamp("actual_end", { withTimezone: true }),
+    implementationPlan: text("implementation_plan"),
+    rollbackPlan: text("rollback_plan"),
+    impact: text("impact"),
+    // While the window is open, alerts for the listed services are recorded
+    // as `suppressed` instead of paging anyone.
+    suppressAlerts: boolean("suppress_alerts").notNull().default(true),
+    requesterId: integer("requester_id").references(() => users.id, { onDelete: "set null" }),
+    requesterName: text("requester_name"),
+    implementerId: integer("implementer_id").references(() => users.id, { onDelete: "set null" }),
+    approverId: integer("approver_id").references(() => users.id, { onDelete: "set null" }),
+    approverName: text("approver_name"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    outcomeNote: text("outcome_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("changes_ref_key").on(table.ref),
+    index("changes_window_idx").on(table.plannedStart, table.plannedEnd),
+    index("changes_status_idx").on(table.status),
+  ],
+);
+
+/* ------------------------------------------------------- alerts & paging */
+
+export const alertIntegrations = pgTable(
+  "alert_integrations",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("generic"),
+    tokenPrefix: text("token_prefix").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    serviceId: integer("service_id").references(() => services.id, { onDelete: "set null" }),
+    autoIncident: boolean("auto_incident").notNull().default(false),
+    autoIncidentSeverity: incidentSeverityEnum("auto_incident_severity").notNull().default("sev2"),
+    active: boolean("active").notNull().default(true),
+    lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
+    receivedCount: integer("received_count").notNull().default(0),
+    createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("alert_integrations_token_key").on(table.tokenHash)],
+);
+
+export const alerts = pgTable(
+  "alerts",
+  {
+    id: serial("id").primaryKey(),
+    integrationId: integer("integration_id").references(() => alertIntegrations.id, {
+      onDelete: "set null",
+    }),
+    source: text("source").notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    severity: alertSeverityEnum("severity").notNull().default("warning"),
+    status: alertStatusEnum("status").notNull().default("firing"),
+    labels: jsonb("labels").$type<Record<string, string>>().notNull().default({}),
+    serviceId: integer("service_id").references(() => services.id, { onDelete: "set null" }),
+    incidentId: integer("incident_id").references(() => incidents.id, { onDelete: "set null" }),
+    changeId: integer("change_id").references(() => changes.id, { onDelete: "set null" }),
+    occurrences: integer("occurrences").notNull().default(1),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull().defaultNow(),
+    lastReceivedAt: timestamp("last_received_at", { withTimezone: true }).notNull().defaultNow(),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    acknowledgedById: integer("acknowledged_by_id").references(() => users.id, { onDelete: "set null" }),
+    acknowledgedByName: text("acknowledged_by_name"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    // Paging clock. Differs from startsAt when the source back-dates an alert
+    // or a maintenance window ends while the alert is still firing.
+    firingSince: timestamp("firing_since", { withTimezone: true }).notNull().defaultNow(),
+    escalationLevel: integer("escalation_level").notNull().default(0),
+    lastEscalatedAt: timestamp("last_escalated_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Dedup: at most one live (unresolved) alert per fingerprint. Repeat
+    // deliveries bump `occurrences` instead of creating noise.
+    uniqueIndex("alerts_live_fingerprint_key")
+      .on(table.fingerprint)
+      .where(sql`status <> 'resolved'`),
+    index("alerts_status_idx").on(table.status),
+    index("alerts_created_idx").on(table.createdAt),
+    index("alerts_incident_idx").on(table.incidentId),
+    index("alerts_service_idx").on(table.serviceId),
+  ],
+);
+
+export type EscalationStep = {
+  /** Minutes after the alert started (unacknowledged) before this step fires. */
+  delayMinutes: number;
+  /** "role:<role>" | "user:<id>" | "channel" */
+  target: string;
+};
+
+export const escalationPolicies = pgTable(
+  "escalation_policies",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    // null = workspace default policy for alerts without a service match
+    serviceId: integer("service_id").references(() => services.id, { onDelete: "cascade" }),
+    steps: jsonb("steps").$type<EscalationStep[]>().notNull().default([]),
+    minSeverity: alertSeverityEnum("min_severity").notNull().default("warning"),
+    active: boolean("active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("escalation_service_idx").on(table.serviceId)],
+);
+
+/* ---------------------------------------------------------------- tasks */
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: serial("id").primaryKey(),
+    ref: text("ref").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    kind: text("kind").notNull().default("task"),
+    status: taskStatusEnum("status").notNull().default("todo"),
+    priority: text("priority").notNull().default("p3"),
+    assigneeId: integer("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    serviceId: integer("service_id").references(() => services.id, { onDelete: "set null" }),
+    incidentId: integer("incident_id").references(() => incidents.id, { onDelete: "set null" }),
+    externalRef: text("external_ref"),
+    createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    // Set once the assignee has been told that the task is overdue.
+    dueNotifiedAt: timestamp("due_notified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("tasks_ref_key").on(table.ref),
+    index("tasks_status_idx").on(table.status),
+    index("tasks_assignee_idx").on(table.assigneeId),
+  ],
+);
+
+/* ------------------------------------------------------ notes & documents */
+
+/**
+ * Notes and documents are the same thing to the database: a Markdown text with
+ * an owner. `kind` decides which section shows it: "note" belongs to Notes,
+ * every other kind to Documents.
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    id: serial("id").primaryKey(),
+    kind: text("kind").$type<DocumentKind>().notNull().default("note"),
+    title: text("title").notNull().default(""),
+    body: text("body").notNull().default(""),
+    folder: text("folder"),
+    tags: text("tags").array().notNull().default([]),
+    // "private" = the owner only, "team" = everybody who may open the section.
+    visibility: text("visibility").$type<Visibility>().notNull().default("private"),
+    pinned: boolean("pinned").notNull().default(false),
+    version: integer("version").notNull().default(1),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
+    ownerName: text("owner_name"),
+    updatedByName: text("updated_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("documents_kind_idx").on(table.kind, table.updatedAt), index("documents_owner_idx").on(table.ownerId)],
+);
+
+/** Earlier texts of a document. Notes save themselves while typing, so they keep none. */
+export const documentRevisions = pgTable(
+  "document_revisions",
+  {
+    id: serial("id").primaryKey(),
+    documentId: integer("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    version: integer("version").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    editorName: text("editor_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("document_revisions_key").on(table.documentId, table.version)],
+);
+
+/* ---------------------------------------------------------------- tables */
+
+export const sheets = pgTable(
+  "sheets",
+  {
+    id: serial("id").primaryKey(),
+    title: text("title").notNull(),
+    description: text("description"),
+    columns: jsonb("columns").$type<SheetColumn[]>().notNull().default([]),
+    visibility: text("visibility").$type<Visibility>().notNull().default("team"),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
+    ownerName: text("owner_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("sheets_updated_idx").on(table.updatedAt)],
+);
+
+export const sheetRows = pgTable(
+  "sheet_rows",
+  {
+    id: serial("id").primaryKey(),
+    sheetId: integer("sheet_id")
+      .notNull()
+      .references(() => sheets.id, { onDelete: "cascade" }),
+    // Keyed by column id, so renaming or moving a column touches no row.
+    cells: jsonb("cells").$type<SheetCells>().notNull().default({}),
+    updatedByName: text("updated_by_name"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("sheet_rows_sheet_idx").on(table.sheetId, table.id)],
+);
+
+/* ----------------------------------------------------------------- files */
+
+export const files = pgTable(
+  "files",
+  {
+    id: serial("id").primaryKey(),
+    // The address of the file. Random, because a picture pasted into a private
+    // note must not be reachable by counting up.
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    data: bytea("data").notNull(),
+    // Listed in the Files section. Pictures pasted into a text are not.
+    listed: boolean("listed").notNull().default(false),
+    ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
+    ownerName: text("owner_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("files_key_key").on(table.key), index("files_created_idx").on(table.createdAt)],
+);
+
 /* --------------------------------------------------------------- activity */
 
 export const activityLog = pgTable(
@@ -499,17 +816,16 @@ export type User = typeof users.$inferSelect;
 export type Service = typeof services.$inferSelect;
 export type Runbook = typeof runbooks.$inferSelect;
 export type Incident = typeof incidents.$inferSelect;
-export type IncidentUpdate = typeof incidentUpdates.$inferSelect;
-export type IncidentLink = typeof incidentLinks.$inferSelect;
-export type IncidentAttachment = typeof incidentAttachments.$inferSelect;
-export type ActionItem = typeof actionItems.$inferSelect;
-export type OncallShift = typeof oncallShifts.$inferSelect;
-export type Activity = typeof activityLog.$inferSelect;
 export type Webhook = typeof webhooks.$inferSelect;
-export type Notification = typeof notifications.$inferSelect;
 export type Reminder = typeof reminders.$inferSelect;
 export type Role = typeof roles.$inferSelect;
 export type Permission = typeof permissions.$inferSelect;
-export type AppSetting = typeof settings.$inferSelect;
 export type Run = typeof runs.$inferSelect;
-export type RunbookRevision = typeof runbookRevisions.$inferSelect;
+export type Change = typeof changes.$inferSelect;
+export type AlertIntegration = typeof alertIntegrations.$inferSelect;
+export type Alert = typeof alerts.$inferSelect;
+export type EscalationPolicy = typeof escalationPolicies.$inferSelect;
+export type Task = typeof tasks.$inferSelect;
+export type Document = typeof documents.$inferSelect;
+export type Sheet = typeof sheets.$inferSelect;
+export type SheetRow = typeof sheetRows.$inferSelect;

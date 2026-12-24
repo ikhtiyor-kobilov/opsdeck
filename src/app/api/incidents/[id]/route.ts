@@ -1,23 +1,16 @@
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { incidentUpdates, incidents, runbooks, services, users } from "@/db/schema";
-import { apiError, json, readBody, withAuth, withWriter } from "@/lib/api";
+import { apiError, editOf, json, readBody, withAuth, withWriter } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
+import { announceStatusChange } from "@/lib/incidents";
 import { getIncident } from "@/lib/queries";
-import { getI18n } from "@/lib/i18n";
-import { durationBetween, formatDateTime } from "@/lib/utils";
-import { notifyRoles } from "@/lib/notifications";
-import { getSettings } from "@/lib/settings";
 import { hasPermission } from "@/lib/rbac";
-import {
-  incidentResolvedMessage,
-  sendTelegramMessage,
-  sendTelegramToDefaultChat,
-  telegramAudience,
-} from "@/lib/telegram";
-import { dispatchWebhooks } from "@/lib/webhooks";
+import { formatDateTime } from "@/lib/utils";
 import { INCIDENT_CORE_FIELDS, incidentPatchSchema } from "@/lib/validation";
 import type { Incident } from "@/db/schema";
+
+const same = (a: unknown, b: unknown) => (a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : a === b);
 
 type CoreFieldPatch = Partial<Pick<Incident, (typeof INCIDENT_CORE_FIELDS)[number]>>;
 
@@ -34,7 +27,7 @@ async function describeCoreFieldChanges(
   for (const field of touched) {
     const before = current[field];
     const after = input[field];
-    if (before === after) continue;
+    if (same(before, after)) continue;
     if (field === "serviceId") {
       if (before) serviceIds.add(before as number);
       if (after) serviceIds.add(after as number);
@@ -60,7 +53,7 @@ async function describeCoreFieldChanges(
   for (const field of touched) {
     const before = current[field];
     const after = input[field];
-    if (before === after) continue;
+    if (same(before, after)) continue;
     switch (field) {
       case "title":
         changes.push(`title: "${before}" → "${after}"`);
@@ -87,8 +80,6 @@ async function describeCoreFieldChanges(
 
 export const dynamic = "force-dynamic";
 
-type Params = { params: Promise<{ id: string }> };
-
 export const GET = withAuth(async ({ params }) => {
   const { id } = await params;
   const data = await getIncident(Number(id));
@@ -97,7 +88,6 @@ export const GET = withAuth(async ({ params }) => {
 });
 
 export const PATCH = withWriter(async ({ user, request, params }) => {
-  const { t } = await getI18n();
   const { id } = await params;
   const incidentId = Number(id);
   if (!Number.isInteger(incidentId)) return apiError("Invalid incident id", 400);
@@ -106,7 +96,7 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
   const current = existing[0];
   if (!current) return apiError("Incident not found", 404);
 
-  const input = await readBody(request, incidentPatchSchema.partial());
+  const input = await readBody(request, editOf(incidentPatchSchema));
 
   if (input.duplicateOfId !== undefined && input.duplicateOfId === incidentId) {
     return apiError("An incident cannot be marked as a duplicate of itself", 400);
@@ -148,14 +138,11 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       runbookId: input.runbookId === undefined ? current.runbookId : input.runbookId,
       duplicateOfId: input.duplicateOfId === undefined ? current.duplicateOfId : input.duplicateOfId,
       detectedAt: input.detectedAt ? new Date(input.detectedAt) : current.detectedAt,
-      resolvedAt:
-        input.status === "resolved"
-          ? input.resolvedAt
-            ? new Date(input.resolvedAt)
-            : new Date()
-          : input.status
-            ? null
-            : current.resolvedAt,
+      resolvedAt: statusChanged
+        ? input.status === "resolved"
+          ? new Date(input.resolvedAt ?? Date.now())
+          : null
+        : current.resolvedAt,
       updatedAt: new Date(),
     })
     .where(eq(incidents.id, incidentId))
@@ -167,7 +154,7 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       authorId: user.id,
       authorName: user.name,
       status: null,
-      body: `Edited — ${coreChanges.join("; ")}.`,
+      body: `Edited: ${coreChanges.join("; ")}.`,
     });
   }
 
@@ -199,48 +186,17 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       status: updated.status,
       body: `Status changed from ${current.status} to ${updated.status}.`,
     });
-
-    await notifyRoles(["admin", "editor", "viewer"], {
-      kind: "incident",
-      title: `${updated.ref} — ${t(`status.${updated.status}`)}`,
-      body: updated.title,
-      href: `/incidents/${updated.id}`,
-      icon: "incident",
+    await announceStatusChange(updated, current.status, user);
+  } else {
+    await logActivity({
+      actorId: user.id,
+      actorName: user.name,
+      verb: "updated",
+      entity: "incident",
+      entityId: incidentId,
+      summary: `updated details of ${updated.ref}`,
     });
-
-    if (updated.status === "resolved") {
-      const appSettings = await getSettings();
-      if (appSettings.telegram.botToken && appSettings.telegram.alertOnResolve) {
-        const baseUrl = process.env.APP_URL ?? "http://localhost:3000";
-        const message = incidentResolvedMessage({
-          ref: updated.ref,
-          title: updated.title,
-          duration: durationBetween(updated.detectedAt, updated.resolvedAt),
-          url: `${baseUrl}/incidents/${updated.id}`,
-        });
-        await sendTelegramToDefaultChat(message).catch(() => undefined);
-        const audience = await telegramAudience("incident").catch(() => []);
-        await Promise.all(
-          audience.map((member) =>
-            sendTelegramMessage(member.chatId as string, message).catch(() => undefined),
-          ),
-        );
-      }
-    }
   }
-
-  await logActivity({
-    actorId: user.id,
-    actorName: user.name,
-    verb: updated.status === "resolved" ? "resolved" : "updated",
-    entity: "incident",
-    entityId: incidentId,
-    summary:
-      statusChanged
-        ? `moved ${updated.ref} to ${updated.status}`
-        : `updated details of ${updated.ref}`,
-    meta: { from: current.status, to: updated.status, severity: updated.severity },
-  });
 
   return json({ incident: updated });
 }, "incident:command");

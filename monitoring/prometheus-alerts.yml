@@ -1,29 +1,26 @@
-# OpsDeckBook — example Prometheus alerting rules.
+# Prometheus rules for OpsDeckBook itself. See DEPLOYMENT.md for the scrape job.
 #
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-#   # then point Prometheus at the app and load this file:
-#   #   scrape_configs → job_name: opsdeckbook, authorization: credentials: $METRICS_TOKEN
-#
+# Route these to something other than OpsDeckBook: it cannot report its own death.
 groups:
   - name: opsdeckbook
     rules:
       - alert: OpsDeckBookDown
-        expr: opsdeck_up == 0 or absent(opsdeck_up)
+        expr: up{job="opsdeckbook"} == 0 or absent(up{job="opsdeckbook"})
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: "OpsDeckBook is unreachable or cannot reach Postgres"
-          description: "The console is not scraping. Check `docker compose ps` and app logs."
+          summary: "OpsDeckBook does not answer"
+          description: "The app or its database is down. Check `docker compose ps` and the app logs."
 
-      - alert: OpsDeckBookHighMemory
-        expr: opsdeck_process_memory_heap_bytes > 700e6
-        for: 10m
+      - alert: OpsDeckBookAlertUnattended
+        expr: opsdeck_alert_oldest_unacknowledged_seconds > 900
+        for: 1m
         labels:
-          severity: warning
+          severity: critical
         annotations:
-          summary: "OpsDeckBook heap usage above 700MB"
-          description: "Consider raising the container memory limit in docker-compose.prod.yml."
+          summary: "An alert has been waiting for more than 15 minutes"
+          description: "Nobody has acknowledged it. Check the escalation policy and whether Telegram is linked."
 
       - alert: OpsDeckBookSev1OpenTooLong
         expr: opsdeck_incidents_open_by_severity{severity="sev1"} > 0
@@ -32,31 +29,29 @@ groups:
           severity: critical
         annotations:
           summary: "A SEV1 incident has been open for more than 30 minutes"
-          description: "No SEV1 should stay unresolved this long — page the incident commander."
 
-      - alert: OpsDeckBookNoOnCall
-        expr: opsdeck_oncall_active == 0
-        for: 15m
+      - alert: OpsDeckBookRunbooksStale
+        expr: opsdeck_runbooks_stale > 5
+        for: 1d
         labels:
-          severity: warning
+          severity: info
         annotations:
-          summary: "Nobody is on call"
-          description: "Schedule a rotation so pages always reach a human."
+          summary: "{{ $value }} runbooks have not been reviewed for a long time"
+          description: "A runbook nobody has checked is a risk during an incident. Open Runbooks and review them."
 
-      - alert: OpsDeckBookServicesDegraded
-        expr: opsdeck_services_degraded > 0
+      - alert: OpsDeckBookRunForgotten
+        expr: min_over_time(opsdeck_runs_active[12h]) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "A runbook run has been left unfinished for 12 hours"
+          description: "Finish or stop it, so the history shows what really happened."
+
+      - alert: OpsDeckBookHighMemory
+        expr: opsdeck_process_memory_heap_bytes > 700e6
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "{{ $value }} service(s) not operational"
-          description: "Service health has been degraded for 10 minutes."
-
-      - alert: OpsDeckBookMTTRRegressing
-        expr: opsdeck_mttr_seconds_7d > 7200
-        for: 1h
-        labels:
-          severity: info
-        annotations:
-          summary: "Weekly MTTR above 2 hours"
-          description: "Review recent postmortems for repeated root causes."
+          summary: "OpsDeckBook uses more than 700 MB of heap"
+          description: "The container limit in docker-compose.prod.yml is 1 GB."

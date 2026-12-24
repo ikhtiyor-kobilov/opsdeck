@@ -1,22 +1,22 @@
 #!/bin/sh
-# OpsDeckBook — automated backup sidecar.
+# OpsDeckBook backup sidecar.
 #
-# Runs inside the `postgres:17-alpine` image (so pg_dump matches the server
-# version exactly) as the `backup` service in docker-compose.prod.yml. Loops
-# forever: dump -> gzip -> prune by retention -> optional S3-compatible
-# upload -> sleep.
+# Runs in the postgres:17-alpine image, so pg_dump matches the server, as the
+# `backup` service of docker-compose.prod.yml. Each cycle: dump, check that the
+# dump is complete, prune old files, optionally copy to S3, sleep.
 #
-# Required:
-#   PGHOST, PGUSER, PGPASSWORD, PGDATABASE   (standard pg_dump env vars)
+#   PGHOST PGUSER PGPASSWORD PGDATABASE   required, read by pg_dump
+#   BACKUP_INTERVAL_HOURS                 default 24
+#   BACKUP_RETENTION_DAYS                 default 14
+#   BACKUP_DIR                            default /backups
+#   BACKUP_S3_BUCKET                      e.g. s3://ops-backups/opsdeckbook
+#                                         (needs the aws CLI in the image)
 #
-# Optional:
-#   BACKUP_INTERVAL_HOURS   default 24
-#   BACKUP_RETENTION_DAYS   default 14   (local files older than this are deleted)
-#   BACKUP_DIR              default /backups
-#   BACKUP_S3_BUCKET        e.g. s3://ops-backups/opsdeckbook  (requires `aws` CLI
-#                           baked into a custom image, or mount it in; skipped
-#                           silently when unset or `aws` is not on PATH)
+#   backup.sh once      a single dump, exits non-zero when it fails
+#   backup.sh check     exits non-zero when the newest dump is overdue
 set -eu
+# Without this a failed pg_dump is hidden behind a successful gzip.
+set -o pipefail
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 INTERVAL_HOURS="${BACKUP_INTERVAL_HOURS:-24}"
@@ -24,42 +24,64 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 
 log() { echo "[opsdeckbook:backup] $(date -u +%Y-%m-%dT%H:%M:%SZ) $1"; }
 
-mkdir -p "$BACKUP_DIR"
-
 run_backup() {
-  local ts file
-  ts="$(date -u +%Y%m%d-%H%M%S)"
-  file="${BACKUP_DIR}/opsdeckbook-${ts}.sql.gz"
+  file="${BACKUP_DIR}/opsdeckbook-$(date -u +%Y%m%d-%H%M%S).sql.gz"
+  partial="${file}.partial"
 
-  log "starting dump -> ${file}"
-  if pg_dump --no-owner --no-privileges | gzip -9 > "${file}.partial"; then
-    mv "${file}.partial" "${file}"
-    log "dump ok ($(du -h "${file}" | cut -f1))"
-  else
-    log "pg_dump FAILED, removing partial file"
-    rm -f "${file}.partial"
+  # --clean lets the file be restored over an existing database.
+  if ! pg_dump --clean --if-exists --no-owner --no-privileges | gzip -9 > "$partial"; then
+    log "pg_dump FAILED, nothing was saved"
+    rm -f "$partial"
     return 1
   fi
+  # pg_dump ends every complete dump with this line; newer versions add an
+  # \unrestrict line after it, so look at the last few.
+  if ! gunzip -c "$partial" | tail -n 8 | grep -q "PostgreSQL database dump complete"; then
+    log "the dump is INCOMPLETE, nothing was saved"
+    rm -f "$partial"
+    return 1
+  fi
+  mv "$partial" "$file"
+  log "saved ${file} ($(du -h "$file" | cut -f1))"
 
   if [ -n "${BACKUP_S3_BUCKET:-}" ]; then
-    if command -v aws >/dev/null 2>&1; then
-      log "uploading to ${BACKUP_S3_BUCKET}"
-      aws s3 cp "${file}" "${BACKUP_S3_BUCKET}/$(basename "${file}")" \
-        || log "S3 upload FAILED (dump is still kept locally)"
+    if ! command -v aws >/dev/null 2>&1; then
+      log "BACKUP_S3_BUCKET is set but this image has no aws CLI, so the copy was SKIPPED"
+    elif aws s3 cp "$file" "${BACKUP_S3_BUCKET}/$(basename "$file")"; then
+      log "copied to ${BACKUP_S3_BUCKET}"
     else
-      log "BACKUP_S3_BUCKET is set but 'aws' CLI is not on PATH — skipping upload. " \
-        "Build a custom backup image with awscli installed, or mount a rclone/mc binary."
+      log "S3 copy FAILED, the local file is kept"
     fi
   fi
 
-  log "pruning local dumps older than ${RETENTION_DAYS}d"
+  # Reached only after a good dump, so a broken database never eats old copies.
   find "$BACKUP_DIR" -name 'opsdeckbook-*.sql.gz' -mtime "+${RETENTION_DAYS}" -delete
 }
 
-log "backup sidecar up — every ${INTERVAL_HOURS}h, keeping ${RETENTION_DAYS}d locally, dir=${BACKUP_DIR}"
-
-# Run once immediately on boot, then on the interval.
-while true; do
-  run_backup || log "backup cycle failed, will retry next interval"
-  sleep "$((INTERVAL_HOURS * 3600))"
-done
+case "${1:-loop}" in
+  once)
+    mkdir -p "$BACKUP_DIR"
+    run_backup
+    ;;
+  check)
+    # One hour of slack for a slow dump.
+    recent="$(find "$BACKUP_DIR" -name 'opsdeckbook-*.sql.gz' -mmin "-$((INTERVAL_HOURS * 60 + 60))" | head -n 1)"
+    [ -n "$recent" ]
+    ;;
+  loop)
+    mkdir -p "$BACKUP_DIR"
+    log "every ${INTERVAL_HOURS} h into ${BACKUP_DIR}, kept for ${RETENTION_DAYS} days"
+    while true; do
+      if run_backup; then
+        sleep "$((INTERVAL_HOURS * 3600))"
+      else
+        log "retrying in 10 minutes"
+        sleep 600
+      fi
+    done
+    ;;
+  *)
+    echo "usage: backup.sh [loop|once|check]" >&2
+    exit 2
+    ;;
+esac

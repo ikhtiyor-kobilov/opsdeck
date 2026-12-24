@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { json, readBody, withAuth } from "@/lib/api";
-import { sendTelegramMessage } from "@/lib/telegram";
+import { apiError, json, readBody, withAuth } from "@/lib/api";
+import { getSettings } from "@/lib/settings";
+import { escapeHtml, getBotInfo, sendTelegramMessage } from "@/lib/telegram";
+import { createPairing } from "@/lib/telegram-bot";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -33,9 +35,11 @@ export const POST = withAuth(async ({ user, request }) => {
   );
 
   if (input.action === "pair-code") {
-    const { createPairing } = await import("@/lib/telegram");
-    const pairing = await createPairing(user.id);
-    return json({ ok: true, ...pairing });
+    const { botToken } = (await getSettings()).telegram;
+    if (!botToken) return apiError("Telegram bot token is not configured", 422);
+    const [pairing, bot] = await Promise.all([createPairing(user.id), getBotInfo(botToken)]);
+    // The link opens the bot with the code already filled in.
+    return json({ ...pairing, link: bot.ok && bot.data ? `https://t.me/${bot.data.username}?start=${pairing.code}` : null });
   }
 
   if (input.action === "unlink") {
@@ -65,7 +69,7 @@ export const POST = withAuth(async ({ user, request }) => {
 
   const result = await sendTelegramMessage(
     chatId,
-    `🔔 <b>OpsDeckBook</b> — ${user.name}, shaxsiy alertlaringiz shu chatga keladi.`,
+    `<b>OpsDeckBook</b>\n${escapeHtml(user.name)} ✓`,
   );
   return json(result.ok ? { ok: true } : { error: result.error }, result.ok ? 200 : 422);
 });

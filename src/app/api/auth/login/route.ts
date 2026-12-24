@@ -1,76 +1,52 @@
+import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { createLoginChallenge, createSession, logActivity, verifyPassword } from "@/lib/auth";
+import { apiError, handleError, json, readBody } from "@/lib/api";
+import { createLoginChallenge, createSession, hashPassword, logActivity, verifyPassword } from "@/lib/auth";
 import { ensureBootstrap } from "@/lib/bootstrap";
-import { apiError, json, readBody } from "@/lib/api";
+import { clearRateLimit, hitRateLimit } from "@/lib/rate-limit";
+import { clientIpFrom } from "@/lib/request-ip";
 import { loginSchema } from "@/lib/validation";
+import { startPath } from "@/lib/settings";
 
 export const dynamic = "force-dynamic";
 
-const globalForLogin = globalThis as typeof globalThis & {
-  __opsdeckLoginAttempts?: Map<string, { count: number; resetAt: number }>;
-  __opsdeckLoginPruneTimer?: ReturnType<typeof setInterval>;
-};
-
-const attempts = globalForLogin.__opsdeckLoginAttempts ?? new Map<string, { count: number; resetAt: number }>();
-globalForLogin.__opsdeckLoginAttempts = attempts;
-
-const WINDOW_MS = 60_000;
-const MAX_ATTEMPTS = 8;
-
-// Failed/abandoned attempts never call attempts.delete(), so without pruning
-// this map grows unbounded under sustained scanning from many source IPs.
-if (!globalForLogin.__opsdeckLoginPruneTimer) {
-  const timer = setInterval(() => {
-    const now = Date.now();
-    for (const [key, entry] of attempts) {
-      if (entry.resetAt < now) attempts.delete(key);
-    }
-  }, WINDOW_MS);
-  if (typeof timer.unref === "function") timer.unref();
-  globalForLogin.__opsdeckLoginPruneTimer = timer;
-}
-
-function rateLimited(key: string) {
-  const now = Date.now();
-  const entry = attempts.get(key);
-  if (!entry || entry.resetAt < now) {
-    attempts.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > MAX_ATTEMPTS;
-}
+// Unknown accounts are checked against this throw-away hash so they take as long
+// as real ones; response timing must not reveal which e-mail addresses exist.
+let decoyHash: string | undefined;
+const decoy = () => (decoyHash ??= hashPassword(randomUUID()));
 
 export async function POST(request: Request) {
   try {
     await ensureBootstrap();
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-    if (rateLimited(ip)) {
+    const { email: rawEmail, password } = await readBody(request, loginSchema);
+    const email = rawEmail.toLowerCase();
+    const ip = clientIpFrom(request.headers);
+
+    // One bucket per account stops brute force, one per address stops password
+    // spraying across accounts. "direct" means no trusted proxy is configured,
+    // so everybody shares that bucket and it gets a far higher ceiling.
+    const accountKey = `login:${ip}|${email}`;
+    const [accountLimited, addressLimited] = await Promise.all([
+      hitRateLimit(accountKey, 8, 60),
+      hitRateLimit(`login:${ip}`, ip === "direct" ? 200 : 40, 60),
+    ]);
+    if (accountLimited || addressLimited) {
       return apiError("Too many attempts. Try again in a minute.", 429);
     }
 
-    const { email, password } = await readBody(request, loginSchema);
-    const rows = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, email.toLowerCase()))
-      .limit(1);
-    const user = rows[0];
-
-    if (!user || !user.active || !verifyPassword(password, user.passwordHash)) {
+    const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const passwordOk = verifyPassword(password, user?.passwordHash ?? decoy());
+    if (!user || !user.active || !passwordOk) {
       return apiError("Invalid email or password", 401);
     }
 
-    attempts.delete(ip);
+    await clearRateLimit(accountKey);
 
     if (user.totpEnabled) {
-      // Password is correct but a second factor is still required — no
-      // session yet. /api/auth/login/totp redeems this challenge.
-      const challenge = createLoginChallenge(user.id);
-      return json({ requiresTotp: true, challenge });
+      // Password is right but a second factor is still required, so no session yet.
+      return json({ requiresTotp: true, challenge: await createLoginChallenge(user.id) });
     }
 
     await createSession(user.id);
@@ -81,17 +57,11 @@ export async function POST(request: Request) {
       verb: "signed in",
       entity: "session",
       entityId: user.id,
-      summary: `${user.name} signed in to the console`,
+      summary: "signed in to the console",
     });
 
-    return json({
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    });
+    return json({ user: { id: user.id, name: user.name, email: user.email, role: user.role }, start: await startPath(user) });
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith("Authentication")) {
-      return apiError(error.message, 401);
-    }
-    console.error("[login]", error);
-    return apiError("Login failed", 500);
+    return handleError(error);
   }
 }

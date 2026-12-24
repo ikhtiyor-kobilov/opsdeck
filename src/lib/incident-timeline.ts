@@ -46,7 +46,3 @@ export function buildIncidentTimeline(
   }
   return segments;
 }
-
-export function statusRank(status: IncidentStatusKey) {
-  return INCIDENT_STATUS_ORDER.indexOf(status);
-}

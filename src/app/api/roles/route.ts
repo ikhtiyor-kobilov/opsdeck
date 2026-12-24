@@ -1,23 +1,22 @@
-import { json, readBody, withAuth, withWriter } from "@/lib/api";
+import { json, readBody, withPermission } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
+import { translate } from "@/lib/dictionaries";
 import {
   PERMISSION_CATALOGUE,
   ROLE_KEYS,
-  ROLE_LABELS,
   getMatrix,
   grantPermission,
-  hasPermission,
 } from "@/lib/rbac";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
-export const GET = withAuth(async () => {
+export const GET = withPermission("team:manage", async () => {
   const matrix = await getMatrix();
   return json({
     roles: ROLE_KEYS.map((key) => ({
       key,
-      label: ROLE_LABELS[key].en,
+      label: translate("en", `role.${key}`),
       description: null,
       permissions: PERMISSION_CATALOGUE.map((permission) => ({
         key: permission.key,
@@ -29,11 +28,7 @@ export const GET = withAuth(async () => {
   });
 });
 
-export const PATCH = withWriter(async ({ user, request }) => {
-  if (!hasPermission(user.role, "rbac:manage")) {
-    return json({ error: "Insufficient permissions" }, 403);
-  }
-
+export const PATCH = withPermission("rbac:manage", async ({ user, request }) => {
   const input = await readBody(
     request,
     z.object({

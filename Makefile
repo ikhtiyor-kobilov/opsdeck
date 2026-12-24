@@ -3,9 +3,10 @@
 # Self-hosted, Dockerized. `make help` lists everything.
 
 BASE_URL ?= http://localhost:3000
-SMOKE_EMAIL ?= admin@opsdeckbook.io
-SMOKE_PASSWORD ?= opsdeckbook
 COMPOSE := docker compose -f docker-compose.yml
+PROD := $(COMPOSE) -f docker-compose.prod.yml
+# One-off dumps use the script and settings of the backup service.
+BACKUP_ONCE := $(PROD) run --rm --no-deps backup once
 
 .DEFAULT_GOAL := help
 
@@ -37,13 +38,17 @@ typecheck: ## TypeScript + Next typegen
 lint: ## ESLint
 	npm run lint
 
+.PHONY: test
+test: ## Unit tests
+	npm test
+
 .PHONY: migrate
-migrate: ## Apply the Drizzle schema to the local database
-	npx drizzle-kit push
+migrate: ## Apply the migrations to DATABASE_URL
+	npm run db:migrate
 
 .PHONY: migrations
 migrations: ## Generate SQL migrations from src/db/schema.ts
-	npx drizzle-kit generate --dialect=postgresql --schema=./src/db/schema.ts --out=./drizzle
+	npm run db:generate
 
 .PHONY: up
 up: ## Build and start the full Docker stack
@@ -51,7 +56,7 @@ up: ## Build and start the full Docker stack
 
 .PHONY: prod-up
 prod-up: ## Start the hardened production override
-	$(COMPOSE) -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+	$(PROD) up -d --build
 
 .PHONY: down
 down: ## Stop the Docker stack (data is kept)
@@ -67,7 +72,7 @@ ps: ## Show stack status
 
 .PHONY: restart
 restart: ## Restart the app container
-	$(COMMAKE) 2>/dev/null; $(COMPOSE) restart app
+	$(COMPOSE) restart app
 
 .PHONY: shell
 shell: ## Shell into the app container
@@ -75,29 +80,32 @@ shell: ## Shell into the app container
 
 .PHONY: psql
 psql: ## Open psql inside the database container
-	$(COMPOSE) exec db psql -U $${POSTGRES_USER:-opsdeck} -d $${POSTGRES_DB:-opsdeckbook}
+	$(COMPOSE) exec db sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
 .PHONY: backup
-backup: ## Dump the database to ./backups
+backup: ## Dump the database into ./backups now
 	@mkdir -p backups
-	$(COMPOSE) exec -T db pg_dump -U $${POSTGRES_USER:-opsdeck} $${POSTGRES_DB:-opsdeckbook} > backups/opsdeckbook-$$(date +%Y%m%d-%H%M%S).sql
-	@ls -t backups | head -1
+	$(BACKUP_ONCE)
 
 .PHONY: restore
-restore: ## Restore a dump: make restore FILE=backups/opsdeckbook-x.sql
-	$(COMPOSE) exec -T db psql -U $${POSTGRES_USER:-opsdeck} $${POSTGRES_DB:-opsdeckbook} < $(FILE)
+restore: ## REPLACE the data with a dump: make restore FILE=backups/opsdeckbook-x.sql.gz
+	@test -f "$(FILE)" || { echo "usage: make restore FILE=backups/opsdeckbook-<time>.sql.gz"; exit 2; }
+	@gzip -t "$(FILE)"
+	$(COMPOSE) stop app
+	gunzip -c "$(FILE)" | $(COMPOSE) exec -T db sh -c 'psql -v ON_ERROR_STOP=1 --single-transaction -q -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+	$(COMPOSE) start app
 
 .PHONY: smoke
-smoke: ## Run the end-to-end smoke test against BASE_URL
-	node scripts/smoke.mjs $(BASE_URL) $(SMOKE_EMAIL) $(SMOKE_PASSWORD)
+smoke: ## End-to-end check: make smoke SMOKE_EMAIL=... SMOKE_PASSWORD=...
+	@SMOKE_BASE_URL="$(BASE_URL)" SMOKE_EMAIL="$(SMOKE_EMAIL)" SMOKE_PASSWORD="$(SMOKE_PASSWORD)" node scripts/smoke.mjs
 
 .PHONY: health
 health: ## Check /api/health
 	@curl -fsS $(BASE_URL)/api/health | head -c 400; echo
 
 .PHONY: metrics
-metrics: ## Scrape /api/metrics (requires METRICS_TOKEN or session)
-	@curl -fsS $(BASE_URL)/api/metrics | head -40
+metrics: ## Show /api/metrics: make metrics METRICS_TOKEN=...
+	@curl -fsS -H "authorization: Bearer $(METRICS_TOKEN)" $(BASE_URL)/api/metrics
 
 .PHONY: clean
 clean: ## Remove build output

@@ -43,6 +43,48 @@
       "when": 1791558980987,
       "tag": "0005_known_joshua_kane",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794466762612,
+      "tag": "0006_duty_ops_modules",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798055161770,
+      "tag": "0007_shared_limits_and_paging_clock",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798056476935,
+      "tag": "0008_merge_action_items_into_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798057416604,
+      "tag": "0009_must_change_password",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798087908632,
+      "tag": "0010_focus_on_devops_runbooks",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798091005585,
+      "tag": "0011_knowledge_and_sections",
+      "breakpoints": true
     }
   ]
 }

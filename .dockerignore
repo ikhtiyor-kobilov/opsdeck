@@ -16,3 +16,6 @@ coverage
 *.log
 .DS_Store
 drizzle/meta
+.claude
+docs
+backups

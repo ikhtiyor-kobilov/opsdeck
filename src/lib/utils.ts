@@ -5,178 +5,136 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+const CYRILLIC: Record<string, string> = Object.fromEntries(
+  "а:a б:b в:v г:g д:d е:e ё:yo ж:j з:z и:i й:y к:k л:l м:m н:n о:o п:p р:r с:s т:t у:u ф:f х:x ц:ts ч:ch ш:sh щ:sch ъ: ы:i ь: э:e ю:yu я:ya ў:o қ:q ғ:g ҳ:h"
+    .split(" ")
+    .map((pair) => pair.split(":") as [string, string]),
+);
+
+/** Address part for a name. Uzbek and Russian Cyrillic is transliterated; a name with nothing usable still gets an address. */
 export function slugify(value: string) {
-  return value
+  const slug = value
     .toLowerCase()
-    .trim()
-    .replace(/['"`]/g, "")
+    .replace(/[\u0400-\u04ff]/g, (letter) => CYRILLIC[letter] ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f'"`‘’ʻʼ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
+    .slice(0, 60)
+    .replace(/-+$/, "");
+  return slug || Math.random().toString(36).slice(2, 10);
 }
 
 export function pad(n: number) {
   return n < 10 ? `0${n}` : String(n);
 }
 
+/** For audit text, which is stored once and read by people in any zone. */
 export function formatDateTime(value: Date | string | null | undefined) {
-  if (!value) return "—";
-  const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
+  if (!value) return "–";
+  return `${new Date(value).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-export function formatDate(value: Date | string | null | undefined) {
-  if (!value) return "—";
-  const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-export function toInputValue(value: Date | string | null | undefined) {
-  if (!value) return "";
-  const d = typeof value === "string" ? new Date(value) : value;
-  return d.toISOString().slice(0, 16);
-}
-
-export function relativeTime(value: Date | string | null | undefined) {
-  if (!value) return "—";
-  const d = typeof value === "string" ? new Date(value) : value;
-  const diff = Date.now() - d.getTime();
-  const abs = Math.abs(diff);
-  const future = diff < 0;
-  const units: [number, string][] = [
-    [1000 * 60 * 60 * 24 * 30, "mo"],
-    [1000 * 60 * 60 * 24, "d"],
-    [1000 * 60 * 60, "h"],
-    [1000 * 60, "m"],
-    [1000, "s"],
-  ];
-  for (const [ms, label] of units) {
-    if (abs >= ms) {
-      const amount = Math.floor(abs / ms);
-      return future ? `in ${amount}${label}` : `${amount}${label} ago`;
-    }
-  }
-  return "just now";
-}
-
-export function durationBetween(
-  start: Date | string | null | undefined,
-  end: Date | string | null | undefined,
-) {
-  if (!start) return "—";
-  const s = typeof start === "string" ? new Date(start) : start;
-  const e = end
-    ? typeof end === "string"
-      ? new Date(end)
-      : end
-    : new Date();
-  const total = Math.max(0, Math.floor((e.getTime() - s.getTime()) / 1000));
-  const h = Math.floor(total / 3600);
+export function formatSeconds(seconds: number | null) {
+  if (seconds === null) return "–";
+  const total = Math.max(0, Math.floor(seconds));
+  const d = Math.floor(total / 86_400);
+  const h = Math.floor((total % 86_400) / 3600);
   const m = Math.floor((total % 3600) / 60);
-  const sec = total % 60;
+  if (d > 0) return `${d}d ${h}h`;
   if (h > 0) return `${h}h ${pad(m)}m`;
-  if (m > 0) return `${m}m ${pad(sec)}s`;
-  return `${sec}s`;
+  if (m > 0) return `${m}m ${pad(total % 60)}s`;
+  return `${total}s`;
 }
+
+export function durationBetween(start: Date | string, end: Date | string) {
+  return formatSeconds((new Date(end).getTime() - new Date(start).getTime()) / 1000);
+}
+
+export function initials(name: string | null | undefined) {
+  return (
+    (name ?? "")
+      .split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join("") || "?"
+  );
+}
+
+/** The colour a person picks for their initials. All of them carry white text. */
+export const ACCENTS: Record<string, string> = {
+  cyan: "bg-[#2b6573]",
+  violet: "bg-[#5a4f8a]",
+  emerald: "bg-[#2d6a53]",
+  amber: "bg-[#7a5524]",
+  rose: "bg-[#84435c]",
+};
+
+/* Status looks. Every text label comes from the dictionary, except the SEV codes. */
 
 export const SEVERITY = {
-  sev1: {
-    label: "SEV1",
-    title: "Critical",
-    className: "bg-rose-500/15 text-rose-300 ring-rose-500/30",
-    dot: "bg-rose-400",
-    rank: 1,
-  },
-  sev2: {
-    label: "SEV2",
-    title: "High",
-    className: "bg-orange-500/15 text-orange-300 ring-orange-500/30",
-    dot: "bg-orange-400",
-    rank: 2,
-  },
-  sev3: {
-    label: "SEV3",
-    title: "Moderate",
-    className: "bg-amber-400/15 text-amber-300 ring-amber-400/30",
-    dot: "bg-amber-300",
-    rank: 3,
-  },
-  sev4: {
-    label: "SEV4",
-    title: "Low",
-    className: "bg-sky-500/15 text-sky-300 ring-sky-500/30",
-    dot: "bg-sky-400",
-    rank: 4,
-  },
+  sev1: { label: "SEV1", className: "bg-fire text-white ring-transparent" },
+  sev2: { label: "SEV2", className: "bg-alarm/15 text-hot ring-alarm/50" },
+  sev3: { label: "SEV3", className: "bg-solar/15 text-warn ring-solar/45" },
+  sev4: { label: "SEV4", className: "bg-surface-2 text-ink ring-line-strong/60" },
 } as const;
-
 export type SeverityKey = keyof typeof SEVERITY;
 
 export const INCIDENT_STATUS = {
-  open: { label: "Open", className: "bg-rose-500/15 text-rose-300 ring-rose-500/30", dot: "bg-rose-400" },
-  investigating: {
-    label: "Investigating",
-    className: "bg-amber-400/15 text-amber-300 ring-amber-400/30",
-    dot: "bg-amber-300",
-  },
-  identified: {
-    label: "Identified",
-    className: "bg-violet-500/15 text-violet-300 ring-violet-500/30",
-    dot: "bg-violet-400",
-  },
-  monitoring: {
-    label: "Monitoring",
-    className: "bg-cyan-500/15 text-cyan-300 ring-cyan-500/30",
-    dot: "bg-cyan-400",
-  },
-  resolved: {
-    label: "Resolved",
-    className: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30",
-    dot: "bg-emerald-400",
-  },
+  open: { className: "bg-fire/15 text-danger ring-fire/50", text: "text-danger", dot: "bg-fire" },
+  investigating: { className: "bg-alarm/15 text-hot ring-alarm/50", text: "text-hot", dot: "bg-alarm" },
+  identified: { className: "bg-solar/15 text-warn ring-solar/45", text: "text-warn", dot: "bg-solar" },
+  monitoring: { className: "bg-caution/15 text-info ring-caution/50", text: "text-info", dot: "bg-caution" },
+  resolved: { className: "bg-safe/15 text-ok ring-safe/50", text: "text-ok", dot: "bg-safe" },
 } as const;
-
 export type IncidentStatusKey = keyof typeof INCIDENT_STATUS;
 
 export const SERVICE_STATUS = {
-  operational: { label: "Operational", className: "text-emerald-300", dot: "bg-emerald-400" },
-  degraded: { label: "Degraded", className: "text-amber-300", dot: "bg-amber-300" },
-  partial_outage: { label: "Partial outage", className: "bg-orange-500/15 text-orange-300 ring-orange-500/30", dot: "bg-orange-400" },
-  major_outage: { label: "Major outage", className: "bg-rose-500/15 text-rose-300 ring-rose-500/30", dot: "bg-rose-400" },
-  maintenance: { label: "Maintenance", className: "text-sky-300", dot: "bg-sky-400" },
+  operational: { className: "text-ok", dot: "bg-safe" },
+  degraded: { className: "text-warn", dot: "bg-solar" },
+  partial_outage: { className: "text-hot", dot: "bg-alarm" },
+  major_outage: { className: "text-danger", dot: "bg-fire" },
+  maintenance: { className: "text-info", dot: "bg-caution" },
 } as const;
-
 export type ServiceStatusKey = keyof typeof SERVICE_STATUS;
 
-export const TIERS = {
-  critical: { label: "Tier 1 · Critical", className: "text-rose-300" },
-  high: { label: "Tier 2 · High", className: "text-orange-300" },
-  medium: { label: "Tier 3 · Medium", className: "text-cyan-300" },
-  low: { label: "Tier 4 · Low", className: "text-slate-300" },
-} as const;
+export const TIER_KEYS = ["critical", "high", "medium", "low"] as const;
 
 export const RUNBOOK_STATUS = {
-  draft: { label: "Draft", className: "bg-slate-500/15 text-slate-300 ring-slate-500/30" },
-  published: { label: "Published", className: "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30" },
-  deprecated: { label: "Deprecated", className: "bg-orange-500/15 text-orange-300 ring-orange-500/30" },
+  draft: { className: "bg-surface-2 text-ink ring-line-strong/60" },
+  published: { className: "bg-safe/15 text-ok ring-safe/50" },
+  deprecated: { className: "bg-alarm/15 text-hot ring-alarm/50" },
 } as const;
 
-export const ROLE_LABEL = {
-  admin: "Admin",
-  editor: "Editor",
-  viewer: "Viewer",
+export const ALERT_SEVERITY = {
+  critical: "bg-fire text-white ring-transparent",
+  warning: "bg-solar/15 text-warn ring-solar/45",
+  info: "bg-surface-2 text-ink ring-line-strong/60",
+} as const;
+
+export const ALERT_STATUS = {
+  firing: "bg-fire/15 text-danger ring-fire/50",
+  acknowledged: "bg-solar/15 text-warn ring-solar/45",
+  suppressed: "bg-caution/15 text-info ring-caution/50",
+  resolved: "bg-safe/15 text-ok ring-safe/50",
+} as const;
+
+export const CHANGE_STATUS = {
+  draft: "bg-surface-2 text-ink ring-line-strong/60",
+  pending_approval: "bg-solar/15 text-warn ring-solar/45",
+  approved: "bg-safe/15 text-ok ring-safe/50",
+  rejected: "bg-fire/15 text-danger ring-fire/50",
+  in_progress: "bg-caution/15 text-info ring-caution/50",
+  completed: "bg-safe/15 text-ok ring-safe/50",
+  failed: "bg-fire text-white ring-transparent",
+  cancelled: "bg-surface-2 text-muted ring-line-strong/60",
+} as const;
+
+export const RISK = {
+  low: "bg-surface-2 text-ink ring-line-strong/60",
+  medium: "bg-solar/15 text-warn ring-solar/45",
+  high: "bg-fire/15 text-danger ring-fire/50",
 } as const;
 
 export const SEVERITY_ORDER: SeverityKey[] = ["sev1", "sev2", "sev3", "sev4"];
@@ -187,3 +145,9 @@ export const INCIDENT_STATUS_ORDER: IncidentStatusKey[] = [
   "monitoring",
   "resolved",
 ];
+
+export function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(0)} KB`;
+  return bytes < 1024 ** 3 ? `${(bytes / 1024 ** 2).toFixed(1)} MB` : `${(bytes / 1024 ** 3).toFixed(2)} GB`;
+}

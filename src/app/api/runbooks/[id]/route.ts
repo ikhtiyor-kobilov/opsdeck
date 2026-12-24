@@ -1,13 +1,14 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { runbookRevisions, runbooks } from "@/db/schema";
-import { apiError, json, readBody, withWriter } from "@/lib/api";
+import { apiError, editOf, json, readBody, withWriter } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
+import { runbookEvent } from "@/lib/runbook-event";
 import { runbookInputSchema } from "@/lib/validation";
+import { dispatchWebhooks } from "@/lib/webhooks";
 
 export const dynamic = "force-dynamic";
-
-type Params = { params: Promise<{ id: string }> };
 
 export const PATCH = withWriter(async ({ user, request, params }) => {
   const { id } = await params;
@@ -18,7 +19,12 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
   const current = existing[0];
   if (!current) return apiError("Runbook not found", 404);
 
-  const input = await readBody(request, runbookInputSchema.partial());
+  const input = await readBody(request, editOf(runbookInputSchema));
+  const publishing = (input.status ?? current.status) === "published" && input.status !== undefined && input.status !== current.status;
+  // Editing a live runbook changes what is published just as much.
+  if ((publishing || current.status === "published") && !hasPermission(user.role, "runbook:publish")) {
+    return apiError("Changing a published runbook needs the runbook:publish permission", 403);
+  }
   const contentChanged =
     (input.body !== undefined && input.body !== current.body) ||
     (input.title !== undefined && input.title !== current.title);
@@ -30,6 +36,7 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       summary: input.summary === undefined ? current.summary : input.summary,
       body: input.body ?? current.body,
       category: input.category ?? current.category,
+      track: input.track === undefined ? current.track : input.track,
       tags: input.tags ?? current.tags,
       status: input.status ?? current.status,
       serviceId: input.serviceId === undefined ? current.serviceId : input.serviceId,
@@ -63,6 +70,7 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
     meta: { from: current.status, to: updated.status },
   });
 
+  if (publishing) dispatchWebhooks("runbook.published", runbookEvent(updated));
   return json({ runbook: updated });
 });
 

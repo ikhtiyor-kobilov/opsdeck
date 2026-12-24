@@ -1,164 +1,110 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BookOpen, Clock, GitBranch, Play, Plus, Tag, User } from "lucide-react";
-import { Chip, EmptyState, PageHeader, Panel } from "@/components/ui";
+import { Plus, X } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
-import { canWrite, getCurrentUser } from "@/lib/auth";
-import { listRunbooks, listServiceOptions } from "@/lib/queries";
-import { RUNBOOK_STATUS, cn, relativeTime } from "@/lib/utils";
+import { TemplateCards } from "@/components/template-cards";
+import { Time } from "@/components/time";
+import { TrackChip, TrackIcon } from "@/components/track";
+import { Chip, EmptyState, PageHeader, Panel } from "@/components/ui";
+import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
+import { TRACKS } from "@/lib/ops/options";
+import { listTemplates } from "@/lib/ops/runbook-templates";
+import { listRunbooks, listServiceOptions } from "@/lib/queries";
+import { canWrite } from "@/lib/rbac";
+import { RUNBOOK_STATUS } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Runbooks" };
-export const dynamic = "force-dynamic";
-
-export default async function RunbooksPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ q?: string; status?: string; service?: string; tag?: string }>;
-}) {
+export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
-  const params = await searchParams;
-  const [user, runbooks, services] = await Promise.all([
-    getCurrentUser(),
-    listRunbooks(params),
-    listServiceOptions(),
-  ]);
+  return { title: t("nav.runbooks") };
+}
 
-  const grouped = runbooks.reduce<Record<string, typeof runbooks>>((acc, runbook) => {
-    const key = runbook.category || "Uncategorised";
-    acc[key] = acc[key] ?? [];
-    acc[key].push(runbook);
-    return acc;
-  }, {});
+type Search = { q?: string; status?: string; service?: string; tag?: string; track?: string };
+
+export default async function RunbooksPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const [{ t, locale }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("runbooks")]);
+  const [runbooks, services] = await Promise.all([listRunbooks(params), listServiceOptions()]);
+  const groups = [...Map.groupBy(runbooks, (runbook) => runbook.category)].sort(([a], [b]) => a.localeCompare(b));
+  const track = TRACKS.find((value) => value === params.track);
+  // A track somebody has not written for yet is an invitation, not a failed search.
+  const filtered = Object.entries(params).some(([key, value]) => key !== "track" && Boolean(value));
+  const canEdit = canWrite(user);
+  const address = (patch: Search) => {
+    const query = new URLSearchParams(Object.entries({ ...params, ...patch }).filter(([, value]) => value) as [string, string][]);
+    return query.size ? `/runbooks?${query}` : "/runbooks";
+  };
+  const write = canEdit ? (
+    <Link href={track ? `/runbooks/new?track=${track}` : "/runbooks/new"} className="btn btn-primary">
+      <Plus size={16} /> {t("rb.new")}
+    </Link>
+  ) : null;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow={t("nav.knowledge")}
-        title={t("rb.title")}
-        description={t("rb.description")}
-        actions={
-          canWrite(user) ? (
-            <Link href="/runbooks/new" className="btn btn-primary">
-              <Plus size={15} /> New runbook
-            </Link>
-          ) : null
-        }
+    <div className="space-y-4">
+      <PageHeader title={t("nav.runbooks")} description={track ? t(`track.${track}.hint`) : t("rb.description")} actions={write} />
+      <nav aria-label={t("deck.tracks")} className="tabs">
+        {[undefined, ...TRACKS].map((value) => (
+          <Link key={value ?? "all"} href={address({ track: value })} scroll={false} aria-current={value === track ? "page" : undefined} className="tab">
+            {value ? <TrackIcon track={value} size={16} /> : null} {value ? t(`track.${value}`) : t("common.all")}
+          </Link>
+        ))}
+      </nav>
+      <FilterBar
+        placeholder={t("rb.search")}
+        filters={[
+          { key: "status", label: t("common.status"), options: [{ value: "all", label: t("inc.anyStatus") }, ...(["published", "draft", "deprecated"] as const).map((value) => ({ value, label: t(`rb.status.${value}`) }))] },
+          { key: "service", label: t("common.service"), options: [{ value: "all", label: t("rb.allServices") }, ...services.map((service) => ({ value: service.slug, label: service.name }))] },
+        ]}
       />
-
-      <Panel className="p-4">
-        <FilterBar
-          placeholder="Search titles, summaries and body content…"
-          filters={[
-            {
-              key: "status",
-              label: "Status",
-              options: [
-                { value: "all", label: "All statuses" },
-                { value: "published", label: "Published" },
-                { value: "draft", label: "Drafts" },
-                { value: "deprecated", label: "Deprecated" },
-              ],
-            },
-            {
-              key: "service",
-              label: "Service",
-              options: [
-                { value: "all", label: "All services" },
-                ...services.map((s) => ({ value: s.slug, label: s.name })),
-              ],
-            },
-          ]}
-        />
-      </Panel>
+      {params.tag ? (
+        <Link href={address({ tag: undefined })} className="chip w-fit bg-accent text-accent-ink">
+          {params.tag} <X size={13} aria-label={t("common.reset")} />
+        </Link>
+      ) : null}
 
       {runbooks.length === 0 ? (
-        <Panel>
-          <EmptyState
-            icon={<BookOpen size={20} />}
-            title={t("rb.noMatch")}
-            description={t("rb.noMatchDesc")}
-            action={
-              canWrite(user) ? (
-                <Link href="/runbooks/new" className="btn btn-primary btn-sm">
-                  <Plus size={14} /> Write a runbook
-                </Link>
-              ) : null
-            }
-          />
-        </Panel>
+        <>
+          <Panel>
+            <EmptyState title={filtered ? t("common.noResults") : t("rb.none")} description={filtered ? t("common.noResultsHint") : t("rb.noneHint")} action={filtered ? null : write} />
+          </Panel>
+          {!filtered && canEdit ? <TemplateCards title={t("rb.templatesTitle")} templates={listTemplates(locale).filter((template) => !track || template.track === track)} t={t} /> : null}
+        </>
       ) : (
-        <div className="space-y-7">
-          {Object.entries(grouped).map(([category, items]) => (
-            <section key={category}>
-              <div className="mb-3 flex items-center gap-3">
-                <h2 className="text-[15px] font-semibold text-ink">{category}</h2>
-                <span className="h-px flex-1 bg-line" />
-                <span className="label">{items.length} runbooks</span>
-              </div>
-              <div className="stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        groups.map(([category, items]) => (
+          <section key={category}>
+            <h2 className="mb-2 text-[17px]">{category}</h2>
+            <Panel>
+              <ul className="divide-y divide-line">
                 {items.map((runbook) => (
-                  <Link
-                    key={runbook.id}
-                    href={`/runbooks/${runbook.slug}`}
-                    className="panel panel-hover group flex flex-col p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <h3 className="text-[15px] leading-snug font-semibold text-ink transition group-hover:text-accent">
-                        {runbook.title}
-                      </h3>
-                      <Chip className={RUNBOOK_STATUS[runbook.status].className}>
-                        {RUNBOOK_STATUS[runbook.status].label}
-                      </Chip>
-                    </div>
-                    <p className="mt-2 line-clamp-2 text-[13px] leading-relaxed text-muted">
-                      {runbook.summary ?? "No summary yet."}
-                    </p>
-
-                    <div className="mt-4 flex flex-wrap gap-1.5">
-                      {runbook.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[10.5px] text-faint ring-1 ring-line"
-                        >
-                          #{tag}
+                  <li key={runbook.id}>
+                    <Link href={`/runbooks/${runbook.slug}`} className="grid items-center gap-x-6 gap-y-1 px-4 py-3 hover:bg-surface-2 md:grid-cols-[1fr_120px_150px_80px_190px]">
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-2 text-[15.5px] font-medium">
+                          {runbook.title}
+                          {runbook.status !== "published" ? <Chip className={RUNBOOK_STATUS[runbook.status].className}>{t(`rb.status.${runbook.status}`)}</Chip> : null}
                         </span>
-                      ))}
-                    </div>
-
-                    <div className="mt-auto flex items-center justify-between gap-2 border-t border-line/70 pt-3.5 text-[11px] text-faint">
-                      <span className="flex items-center gap-1.5 font-mono">
-                        <User size={12} /> {runbook.authorName ?? "unknown"}
+                        {runbook.summary ? <span className="block truncate text-[14px] text-muted">{runbook.summary}</span> : null}
                       </span>
-                      <span className="flex items-center gap-2.5 font-mono">
-                        <span className="flex items-center gap-1">
-                          <Clock size={12} /> {runbook.estimatedMinutes}m
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Play size={12} /> {runbook.runCount}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <GitBranch size={12} /> v{runbook.version}
-                        </span>
+                      <span>{runbook.track ? <TrackChip track={runbook.track} label={t(`track.${runbook.track}`)} /> : null}</span>
+                      <span className="truncate text-[14px] text-muted">{runbook.serviceName}</span>
+                      <span className="text-[14px]">{t("rb.minutes", { count: runbook.estimatedMinutes })}</span>
+                      <span className="text-[13px] text-muted">
+                        {runbook.lastRunAt ? (
+                          <>
+                            {t("rb.runs", { count: runbook.runCount })}, <Time value={runbook.lastRunAt} style="relative" />
+                          </>
+                        ) : (
+                          t("rb.neverRun")
+                        )}
                       </span>
-                    </div>
-                    <p className="mt-2 font-mono text-[10px] text-faint">
-                      {runbook.serviceName ? `${runbook.serviceName} · ` : ""}
-                      updated {relativeTime(runbook.updatedAt)}
-                    </p>
-                  </Link>
+                    </Link>
+                  </li>
                 ))}
-              </div>
-            </section>
-          ))}
-        </div>
+              </ul>
+            </Panel>
+          </section>
+        ))
       )}
-
-      {params.tag ? (
-        <p className={cn("label flex items-center gap-2")}>
-          <Tag size={12} /> filtered by #{params.tag}
-        </p>
-      ) : null}
     </div>
   );
 }

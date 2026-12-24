@@ -1,89 +1,146 @@
-# OpsDeckBook — production deployment checklist
+# Running OpsDeckBook in production
 
-A practical, ordered checklist for taking OpsDeckBook to production. Items marked
-**[blocker]** must be resolved before go-live.
+## 1. Before the first start
 
----
+- [ ] Copy `.env.example` to `.env` and `chmod 600 .env`.
+- [ ] `POSTGRES_PASSWORD`: `openssl rand -hex 24`. Use letters and digits only, it becomes part of a URL.
+- [ ] `OPSDECK_ADMIN_EMAIL` and a strong `OPSDECK_ADMIN_PASSWORD`. They matter only while the users
+      table is empty.
+- [ ] `APP_URL`: the `https://` address people will open.
+- [ ] `OPSDECK_TIMEZONE`, for example `Asia/Tashkent`.
+- [ ] `METRICS_TOKEN` and `CRON_TOKEN` if you use those endpoints: `openssl rand -hex 32`.
 
-## 1. Secrets & access
+## 2. TLS
 
-- [ ] **[blocker]** Generate a strong `POSTGRES_PASSWORD` (`openssl rand -base64 24`).
-- [ ] **[blocker]** Set `OPSDECK_ADMIN_EMAIL` and a strong `OPSDECK_ADMIN_PASSWORD` —
-      the bootstrap admin is created on first boot with an empty users table.
-- [ ] Log in, create a named admin for yourself, then remove or re-password the
-      bootstrap account (Team & access).
-- [ ] Set `APP_URL` to the public origin (used in Telegram/webhook links).
-- [ ] Set `METRICS_TOKEN` (Prometheus scrape) and `CRON_TOKEN` (external scheduler)
-      if you expose those endpoints outside your network.
-- [ ] Optional: `STATUS_PAGE_PUBLIC=false` if even aggregate health must stay internal.
-- [ ] Optional: `OPSDECK_INSECURE_COOKIES=true` **only** for plain-HTTP internal
-      deployments (browsers drop `Secure` cookies over HTTP).
+Session cookies are marked `Secure`, so sign-in needs HTTPS (localhost is the exception).
 
-## 2. Database
+**Bundled Caddy.** Point the DNS name at the host, open ports 80 and 443, set `SITE_ADDRESS` and
+`TRUST_PROXY=true`, then add `--profile tls` to the start command. The certificate is automatic. For an
+internal name without public DNS, put your own certificate into `docker/Caddyfile`.
 
-- [ ] **[blocker]** Postgres runs on persistent storage (`opsdeck-pgdata` volume or a
-      managed instance).
-- [ ] Nightly backups scheduled: `make backup` (or `pg_dump` in cron), or uncomment
-      the `backup` service in `docker-compose.prod.yml` for an in-stack sidecar
-      (`BACKUP_INTERVAL_HOURS` / `BACKUP_RETENTION_DAYS` / `BACKUP_S3_BUCKET` in `.env`).
-      Verify a restore on a scratch database: `make restore FILE=…`.
-- [ ] Migrations apply automatically on container boot (`scripts/migrate.mjs`,
-      tracked in `opsdeckbook_migrations`). New schema → `make migrations` first.
-- [ ] `DB_POOL_MAX` sized for your instance (default 10; ≈ (cores × 2) + spindle count
-      is a reasonable start).
+**Your own proxy.** Forward to port 3000, set `X-Forwarded-For`, and set `TRUST_PROXY=true`. Block direct
+access to port 3000, or anyone can forge that header.
 
-## 3. Runtime
+**No TLS inside an isolated network.** `OPSDECK_INSECURE_COOKIES=true`. Passwords then cross the network
+in the clear.
 
-- [ ] `make prod-up` — hardened overlay: non-root user, read-only root filesystem,
-      dropped capabilities, `no-new-privileges`, resource limits, log rotation, `init: true`.
-- [ ] `docker compose ps` reports both services `healthy`.
-- [ ] `make health` returns `{"ok":true,…}` and `make smoke` passes all checks.
-- [ ] Restart the app once (`docker compose restart app`) — sessions survive, data intact.
-- [ ] Logs ship somewhere (`docker compose logs`, or the `json-file` driver with rotation).
+## 3. Start
 
-## 4. Networking & TLS
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile tls up -d --build
+docker compose ps            # db, app and backup should become healthy
+curl -fsS https://ops.example.com/api/health
+```
 
-- [ ] **[blocker]** TLS in front of the app (Caddy/Nginx/ALB). A commented Caddy service
-      is included in `docker-compose.yml`; alternatively terminate at your LB.
-- [ ] Postgres port is **not** published to the internet (`prod` overlay removes it).
-- [ ] `X-Frame-Options`, CSP, `Referrer-Policy`, `Permissions-Policy`, `COOP` are set by
-      `next.config.ts` — verify with `curl -I https://host/login`.
-- [ ] `robots.txt` disallows everything (private console).
+The overlay runs the app as a non-root user on a read-only filesystem without capabilities, limits CPU
+and memory, rotates logs, keeps Postgres off the network and starts the backup service.
 
-## 5. Alerting
+On a database you can throw away, check the whole system end to end:
 
-- [ ] Telegram: create a bot with @BotFather, paste the token in *Integrations → Telegram*,
-      validate `getMe`, set the default chat id, and have each member link their own chat
-      from *Profile → Telegram*.
-- [ ] Choose a delivery mode: **polling** (default, no public URL needed) or **webhook**
-      (paste your origin, the app calls `setWebhook` with a generated secret).
-- [ ] Webhooks for chat/pager tools registered with `incident.created` / `incident.resolved`.
-- [ ] Prometheus scrapes `/api/metrics` with the bearer token and loads
-      `monitoring/prometheus-alerts.yml` (down, SEV1 > 30m, no on-call, degraded services).
+```bash
+node scripts/smoke.mjs http://localhost:3000 <email> <password> --full
+```
 
-## 6. Operational readiness
+Without `--full` the script cleans up after itself, apart from one resolved alert, one resolved SEV4
+incident and one cancelled change, which the system keeps on purpose.
 
-- [ ] At least two weeks of on-call shifts scheduled (`/oncall` shows no coverage gaps).
-- [ ] Runbooks exist for every Tier-1 service (`/services` → runbook coverage > 0).
-- [ ] A dry-run incident has been declared and resolved end to end, including a postmortem.
-- [ ] Team roles reviewed: `admin` only for people who must manage the workspace.
-- [ ] `make smoke` wired into CI or a scheduled health check.
+## 4. Backups
 
----
+The `backup` service writes `./backups/opsdeckbook-<time>.sql.gz` every 24 hours, checks that each dump is
+complete, keeps 14 days and turns unhealthy when the newest file is overdue. **Copy that folder to
+another machine.** `BACKUP_S3_BUCKET` works only with an image that contains the `aws` CLI.
 
-## Known limitations (by design, v1.2.0)
+```bash
+make backup                                             # one more, right now
+make restore FILE=backups/opsdeckbook-20260101-020000.sql.gz
+```
 
-| Limitation | Detail | Workaround |
-| --- | --- | --- |
-| Single-instance scheduler | Reminder/Telegram sweeps and the in-process poller run inside the app process. | One app replica per database; or set `pollingEnabled: false` and drive `/api/cron/reminders` with an external scheduler using `CRON_TOKEN`. |
-| In-memory rate limiting | Login throttling and the RBAC/settings caches are per process. | Keep a single replica, or front the app with a proxy that also rate-limits. |
-| No SSO yet | TOTP 2FA is built in (Profile → Two-factor authentication); SAML/OIDC is not. | Put the app behind your SSO/VPN/zero-trust layer for org-wide SSO, or rely on per-user TOTP + strong passwords. |
-| No email transport | Password resets are performed by an admin. | Admin resets via Team & access; account is deactivated in one click. |
-| Retention windows | Read notifications kept 90 days, audit trail 180 days (auto-pruned). | Export to your SIEM via the audit page if you need longer retention. |
-| i18n coverage | Console chrome, forms, empty states and errors are translated (uz/en/ru); a few deep detail strings remain English. | Add keys in `src/lib/dictionaries.ts` — all three languages are validated together. |
-| No automated UI tests | `scripts/smoke.mjs` covers 31 API/page checks. | Wire it into CI (`make smoke`); add Playwright for browser flows. |
+`make restore` replaces the current data. It stops the app, restores in a single transaction (all or
+nothing) and starts the app again. Practise it once before you need it.
 
-**Verified in this build:** standalone container boot on a fresh database
-(3 migrations, 19 tables, bootstrap admin), 31/31 smoke checks, Telegram pairing +
-alert delivery, CSP/security headers, CSRF (same-origin) enforcement, RBAC matrix
-from Postgres.
+The dump covers every schema, uploaded files included. The Telegram bot token and two-step secrets are
+in there as well, so treat dumps as secrets.
+
+## 5. Upgrades
+
+```bash
+make backup
+git pull
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Migrations run when the container starts, each file in its own transaction. If one fails the container
+does not start and the database stays at the last good step. There are no down migrations: to go back,
+restore the dump and start the old version.
+
+**From 1.x to 2.0:**
+
+- Action items become follow-up tasks. The old table is dropped after the copy, so take the backup.
+- There is a new role `operator`, "Engineer" on screen, and `editor` is shown as "Lead engineer".
+  Existing accounts keep their role and rights.
+- On-call rotas, rounds, the logbook, handovers and the datacenter pages (sites, racks, assets, vendors)
+  are gone. Their tables are not dropped: migration `0010` moves them into a schema called `retired`,
+  where they stay readable with `psql` and stay in the backup. Once you are sure:
+  `DROP SCHEMA retired CASCADE;`
+- That migration creates a schema, so the database user needs `CREATE` on the database. The user of the
+  compose file has it. On a managed Postgres:
+  `GRANT CREATE ON DATABASE opsdeckbook TO opsdeck;`
+- Escalation steps that named a rota now go to everybody with the role `operator`.
+- `/profile`, `/team`, `/activity` and `/integrations` moved to *My settings* and *Control panel*. The
+  old addresses redirect.
+- `/api/action-items` is gone, use `/api/tasks`.
+- `PUT /api/settings` is gone, use `PATCH`.
+- `GET` lists return flat rows: `{"services": [{"id": 1, "name": "DNS", "openIncidents": 0}]}`, not
+  `{"service": {…}, "openIncidents": 0}`.
+- `GET /api/team` and `GET /api/roles` need the right to manage the team.
+- Telegram answers only people who have linked their account, and only in private chats.
+
+## 6. Monitoring
+
+Scrape `/api/metrics` with the bearer token and load `monitoring/prometheus-alerts.yml`:
+
+```yaml
+scrape_configs:
+  - job_name: opsdeckbook
+    metrics_path: /api/metrics
+    authorization:
+      credentials: <METRICS_TOKEN>
+    static_configs:
+      - targets: [ops.example.com]
+    scheme: https
+```
+
+Send these alerts somewhere other than OpsDeckBook: it cannot report its own death.
+
+Logs are one JSON object per line on standard output. `LOG_LEVEL=debug` shows more.
+
+## 7. Telegram
+
+1. @BotFather, `/newbot`, copy the token.
+2. *Control panel, Integrations*: save the token. For a team channel, add the bot to it as an
+   administrator and enter the channel, then send a test message.
+3. Everybody opens *My settings, Telegram*, presses the link and starts the bot.
+
+The container needs outgoing HTTPS to `api.telegram.org` and nothing incoming. If a proxy or a
+self-hosted Bot API server stands in between, set `TELEGRAM_API_BASE`.
+
+## 8. Ready to hand over
+
+- [ ] Sections nobody needs are switched off.
+- [ ] Everybody signs in with their own account, administrators use two-step sign-in.
+- [ ] Everybody who should get alerts has linked Telegram and received a test message.
+- [ ] Each alert source has delivered a test alert and somebody has acknowledged it.
+- [ ] An alert left alone has reached the second step of the escalation.
+- [ ] A backup has been restored on another machine.
+
+## Limits
+
+| | |
+| --- | --- |
+| No SSO | Accounts are local, with optional two-step sign-in |
+| No email or phone calls | Alerts go through Telegram and the open console. Use a webhook for anything else |
+| Password reset | An administrator gives a temporary password |
+| Retention | The audit trail is kept 180 days, read notifications 90. Export the trail to CSV for longer |
+| Audit texts | Stored in English, whatever the language of the interface |
+| Files | Up to 10 MB each, stored in Postgres: they are in the backup and make it bigger. Anybody signed in who has the link of a file can open it |
+| Tables | Up to 5,000 rows and 40 columns each |

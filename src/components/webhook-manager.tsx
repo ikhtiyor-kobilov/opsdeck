@@ -1,244 +1,141 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
-import { Loader2, Plug, Send, Webhook as WebhookIcon } from "lucide-react";
-import { api } from "@/lib/client";
-import { cn, formatDateTime, relativeTime } from "@/lib/utils";
+import { useState } from "react";
+import { Plus, Send } from "lucide-react";
+import { ActionButton, CheckField, Field, Sheet, SheetForm, useAction } from "@/components/form";
+import { useI18n } from "@/components/i18n-provider";
+import { CodeBlock, SecretOnce } from "@/components/secret";
+import { Time } from "@/components/time";
+import { EmptyState, Panel, PanelHeader } from "@/components/ui";
+import type { Webhook } from "@/db/schema";
+import { cn } from "@/lib/utils";
 
-const EVENTS = [
-  { value: "incident.created", label: "Incident declared" },
-  { value: "incident.status_changed", label: "Incident status changed" },
-  { value: "incident.resolved", label: "Incident resolved" },
-  { value: "runbook.published", label: "Runbook published" },
-] as const;
+type Hook = Omit<Webhook, "secret">;
 
-export function WebhookManager({
-  hooks,
-}: {
-  hooks: Array<{
-    id: number;
-    name: string;
-    url: string;
-    events: string[];
-    active: boolean;
-    lastStatus: number | null;
-    lastError: string | null;
-    lastDeliveryAt: string | Date | null;
-  }>;
-}) {
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [testing, setTesting] = useState<number | null>(null);
-  const [form, setForm] = useState({
-    name: "",
-    url: "",
-    secret: "",
-    events: ["incident.created", "incident.resolved"] as string[],
-    active: true,
-  });
+const VERIFY = `expected = "sha256=" + hmac_sha256(secret, raw_body).hex()
+if not constant_time_equal(expected, headers["x-opsdeck-signature"]):
+    reject()
 
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    setPending(true);
-    setError(null);
-    const result = await api("/api/webhooks", {
-      method: "POST",
-      body: { ...form, secret: form.secret || undefined },
-    });
-    setPending(false);
-    if (!result.ok) {
-      setError(result.error);
+# x-opsdeck-event     incident.created, alert.firing, ...
+# x-opsdeck-delivery  unique id, use it to drop repeated deliveries`;
+
+function HookForm({ hook, events, onDone }: { hook: Hook | null; events: string[]; onDone: () => void }) {
+  const { t } = useI18n();
+  const { run, pending, error, setError } = useAction();
+  const [secret, setSecret] = useState<string | null>(null);
+  const [form, setForm] = useState({ name: hook?.name ?? "", url: hook?.url ?? "", events: hook?.events ?? ["incident.created", "incident.resolved"], active: hook?.active ?? true });
+  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
+
+  if (secret) {
+    return (
+      <div className="space-y-4 p-5">
+        <SecretOnce label={t("wh.secret")} value={secret} />
+        <p className="text-[15px]">{t("wh.verifyHint")}</p>
+        <CodeBlock>{VERIFY}</CodeBlock>
+        <button type="button" className="btn btn-primary" onClick={onDone}>
+          {t("common.close")}
+        </button>
+      </div>
+    );
+  }
+
+  const save = () => {
+    if (form.events.length === 0) {
+      setError(t("wh.pickEvent"));
       return;
     }
-    setForm({ ...form, name: "", url: "", secret: "" });
-    setOpen(false);
-    router.refresh();
-  };
-
-  const toggle = async (id: number, active: boolean) => {
-    await api("/api/webhooks", { method: "PUT", body: { id, active: !active } });
-    router.refresh();
-  };
-
-  const test = async (id: number) => {
-    setTesting(id);
-    await api(`/api/webhooks/${id}`, { method: "POST" });
-    setTesting(null);
-    router.refresh();
+    if (hook) void run("/api/webhooks", { method: "PUT", body: { id: hook.id, ...form } }, { toast: t("common.saved"), then: onDone });
+    else void run<{ webhook: { secret: string } }>("/api/webhooks", { method: "POST", body: form }, { then: (data) => setSecret(data.webhook.secret) });
   };
 
   return (
-    <div className="space-y-4">
-      {hooks.length === 0 ? (
-        <div className="panel px-5 py-8 text-center">
-          <span className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-surface-2 text-faint ring-1 ring-line">
-            <WebhookIcon size={20} />
-          </span>
-          <p className="mt-3 text-[13.5px] font-semibold">No webhooks registered</p>
-          <p className="mx-auto mt-1 max-w-md text-[12px] text-faint">
-            Send incident events to Slack, PagerDuty, Mattermost or your own automation. Payloads are
-            signed with HMAC-SHA256.
-          </p>
-        </div>
-      ) : (
-        <ul className="space-y-3">
-          {hooks.map((hook) => (
-            <li key={hook.id} className="panel p-5 animate-fade-up">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-[14px] font-semibold">
-                    {hook.name}
-                    <span
-                      className={cn(
-                        "chip ring-1",
-                        hook.active
-                          ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/30"
-                          : "bg-slate-500/15 text-slate-400 ring-slate-500/30",
-                      )}
-                    >
-                      {hook.active ? "active" : "paused"}
-                    </span>
-                  </p>
-                  <p className="mt-1 truncate font-mono text-[11.5px] text-faint">{hook.url}</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button onClick={() => test(hook.id)} disabled={testing === hook.id} className="btn btn-ghost btn-sm">
-                    {testing === hook.id ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                    Test
-                  </button>
-                  <button onClick={() => toggle(hook.id, hook.active)} className="btn btn-ghost btn-sm">
-                    <Plug size={13} /> {hook.active ? "Pause" : "Resume"}
-                  </button>
-                  <button
-                    onClick={async () => {
-                      await api(`/api/webhooks/${hook.id}`, { method: "DELETE" });
-                      router.refresh();
-                    }}
-                    className="btn btn-ghost btn-sm text-rose-300"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
+    <SheetForm
+      pending={pending}
+      error={error}
+      submit={t(hook ? "common.save" : "wh.create")}
+      onSubmit={save}
+      extra={
+        hook ? (
+          <ActionButton url={`/api/webhooks/${hook.id}`} method="DELETE" confirm={t("common.deleteAsk")} then={onDone}>
+            {t("common.delete")}
+          </ActionButton>
+        ) : null
+      }
+    >
+      <Field label={t("common.name")}>
+        <input autoFocus={!hook} required minLength={2} maxLength={80} className="input" value={form.name} onChange={(event) => set({ name: event.target.value })} />
+      </Field>
+      <Field label={t("wh.url")}>
+        <input required type="url" maxLength={500} className="input" placeholder="https://" value={form.url} onChange={(event) => set({ url: event.target.value })} />
+      </Field>
+      <fieldset className="space-y-2.5">
+        <legend className="label mb-2">{t("wh.events")}</legend>
+        {events.map((name) => (
+          <CheckField key={name} label={t(`wh.event.${name}`)} checked={form.events.includes(name)} onChange={(checked) => set({ events: checked ? [...form.events, name] : form.events.filter((other) => other !== name) })} />
+        ))}
+      </fieldset>
+      <CheckField label={t("wh.active")} checked={form.active} onChange={(active) => set({ active })} />
+      {hook ? (
+        <details className="border-t border-line pt-3">
+          <summary className="label cursor-pointer">{t("wh.verify")}</summary>
+          <div className="mt-3">
+            <CodeBlock>{VERIFY}</CodeBlock>
+          </div>
+        </details>
+      ) : null}
+    </SheetForm>
+  );
+}
 
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {hook.events.map((event) => (
-                  <span
-                    key={event}
-                    className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[10.5px] text-muted ring-1 ring-line"
-                  >
-                    {event}
-                  </span>
-                ))}
-              </div>
-
-              <p className="mt-3 font-mono text-[11px] text-faint">
-                {hook.lastDeliveryAt
-                  ? `last delivery ${relativeTime(hook.lastDeliveryAt)} · status ${
-                      hook.lastStatus ?? "—"
-                    }${hook.lastError ? ` · ${hook.lastError}` : ""}`
-                  : "no deliveries yet"}
-                {hook.lastDeliveryAt ? ` · ${formatDateTime(hook.lastDeliveryAt)}` : ""}
+export function WebhookManager({ hooks, events }: { hooks: Hook[]; events: string[] }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState<Hook | "new" | null>(null);
+  return (
+    <Panel as="section">
+      <PanelHeader
+        title={t("int.tab.webhooks")}
+        subtitle={t("wh.hint")}
+        action={
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen("new")}>
+            <Plus size={15} /> {t("wh.new")}
+          </button>
+        }
+      />
+      {hooks.length === 0 ? <EmptyState title={t("wh.none")} description={t("wh.noneHint")} /> : null}
+      <ul className="divide-y divide-line">
+        {hooks.map((hook) => (
+          <li key={hook.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
+            <div className="min-w-0 flex-1 basis-60">
+              <p className="text-[15.5px] font-medium">
+                {hook.name}
+                {hook.active ? null : <span className="ml-2 text-[13px] font-normal text-muted">{t("common.off")}</span>}
               </p>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {open ? (
-        <form onSubmit={create} className="panel space-y-4 p-5 animate-pop">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label>
-              <span className="label mb-2 block">Name</span>
-              <input
-                required
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="input"
-                placeholder="Slack #incidents"
-              />
-            </label>
-            <label>
-              <span className="label mb-2 block">Endpoint URL</span>
-              <input
-                required
-                type="url"
-                value={form.url}
-                onChange={(e) => setForm({ ...form, url: e.target.value })}
-                className="input"
-                placeholder="https://hooks.example.com/opsdeck"
-              />
-            </label>
-            <label className="sm:col-span-2">
-              <span className="label mb-2 block">Signing secret (optional)</span>
-              <input
-                value={form.secret}
-                onChange={(e) => setForm({ ...form, secret: e.target.value })}
-                className="input"
-                placeholder="auto-generated when empty"
-              />
-            </label>
-          </div>
-
-          <div>
-            <span className="label mb-2 block">Events</span>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {EVENTS.map((event) => {
-                const checked = form.events.includes(event.value);
-                return (
-                  <label
-                    key={event.value}
-                    className={cn(
-                      "flex cursor-pointer items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-[13px] transition",
-                      checked ? "border-accent/40 bg-accent/10 text-ink" : "border-line text-muted",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      className="sr-only"
-                      checked={checked}
-                      onChange={() =>
-                        setForm({
-                          ...form,
-                          events: checked
-                            ? form.events.filter((e) => e !== event.value)
-                            : [...form.events, event.value],
-                        })
-                      }
-                    />
-                    <span className={cn("size-2 rounded-full", checked ? "bg-accent" : "bg-faint")} />
-                    <span className="flex-1">{event.label}</span>
-                    <span className="font-mono text-[10px] text-faint">{event.value}</span>
-                  </label>
-                );
-              })}
+              <p className="truncate text-[13.5px] text-muted">{hook.url}</p>
+              <p className="text-[13.5px] text-muted">{hook.events.map((name) => t(`wh.event.${name}`)).join(", ")}</p>
             </div>
-          </div>
-
-          {error ? (
-            <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
-              {error}
+            <p className={cn("text-[14px]", hook.lastError ? "text-danger" : "text-muted")}>
+              {hook.lastDeliveryAt ? (
+                <>
+                  {hook.lastError ? t("wh.failed", { reason: hook.lastError }) : t("wh.delivered")}, <Time value={hook.lastDeliveryAt} style="relative" />
+                </>
+              ) : (
+                t("wh.never")
+              )}
             </p>
-          ) : null}
-
-          <div className="flex gap-2">
-            <button type="submit" disabled={pending || form.events.length === 0} className="btn btn-primary btn-sm">
-              {pending ? <Loader2 size={13} className="animate-spin" /> : <WebhookIcon size={13} />}
-              Register webhook
-            </button>
-            <button type="button" onClick={() => setOpen(false)} className="btn btn-ghost btn-sm">
-              Cancel
-            </button>
-          </div>
-        </form>
-      ) : (
-        <button onClick={() => setOpen(true)} className="btn btn-primary">
-          <WebhookIcon size={15} /> Register webhook
-        </button>
-      )}
-    </div>
+            <span className="flex gap-1.5">
+              <ActionButton url={`/api/webhooks/${hook.id}`} toast={t("wh.tested")}>
+                <Send size={14} /> {t("wh.test")}
+              </ActionButton>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(hook)}>
+                {t("common.edit")}
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <Sheet open={open !== null} onClose={() => setOpen(null)} title={open === "new" || open === null ? t("wh.new") : open.name}>
+        {open ? <HookForm key={open === "new" ? "new" : open.id} hook={open === "new" ? null : open} events={events} onDone={() => setOpen(null)} /> : null}
+      </Sheet>
+    </Panel>
   );
 }

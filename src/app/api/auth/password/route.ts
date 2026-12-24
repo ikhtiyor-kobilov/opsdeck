@@ -1,10 +1,8 @@
-import { createHash } from "node:crypto";
-import { cookies } from "next/headers";
 import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { sessions, users } from "@/db/schema";
 import { apiError, json, readBody, withAuth } from "@/lib/api";
-import { SESSION_COOKIE, hashPassword, logActivity, verifyPassword } from "@/lib/auth";
+import { currentSessionId, hashPassword, logActivity, verifyPassword } from "@/lib/auth";
 import { passwordIssues } from "@/lib/security";
 import { z } from "zod";
 
@@ -15,7 +13,7 @@ export const PATCH = withAuth(async ({ user, request }) => {
     request,
     z.object({
       currentPassword: z.string().min(1),
-      newPassword: z.string().min(8).max(200),
+      newPassword: z.string().min(10, "At least 10 characters").max(200),
     }),
   );
 
@@ -27,6 +25,7 @@ export const PATCH = withAuth(async ({ user, request }) => {
     return apiError("Current password is incorrect", 400);
   }
 
+  if (input.newPassword === input.currentPassword) return apiError("The new password has to differ from the current one", 422);
   const issues = passwordIssues(input.newPassword, account.email);
   if (issues.length > 0) {
     return apiError(`Password needs ${issues.join(", ")}`, 422);
@@ -34,20 +33,12 @@ export const PATCH = withAuth(async ({ user, request }) => {
 
   await db
     .update(users)
-    .set({ passwordHash: hashPassword(input.newPassword) })
+    .set({ passwordHash: hashPassword(input.newPassword), mustChangePassword: false })
     .where(eq(users.id, user.id));
 
-  // Revoke every other session — a password change must invalidate old cookies.
-  const jar = await cookies();
-  const currentToken = jar.get(SESSION_COOKIE)?.value;
-  const currentId = currentToken
-    ? createHash("sha256").update(currentToken).digest("hex")
-    : null;
-  await db
-    .delete(sessions)
-    .where(
-      and(eq(sessions.userId, user.id), currentId ? ne(sessions.id, currentId) : undefined),
-    );
+  // A password change must end whatever was signed in with the old one.
+  const current = await currentSessionId();
+  await db.delete(sessions).where(and(eq(sessions.userId, user.id), current ? ne(sessions.id, current) : undefined));
 
   await logActivity({
     actorId: user.id,

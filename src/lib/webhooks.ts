@@ -1,81 +1,79 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { activityLog, webhooks } from "@/db/schema";
+import { activityLog, webhooks, type Webhook } from "@/db/schema";
+import { background } from "@/lib/background";
 import { signPayload } from "@/lib/security";
 
 export const WEBHOOK_EVENTS = [
   "incident.created",
   "incident.status_changed",
   "incident.resolved",
+  "alert.firing",
+  "alert.resolved",
+  "change.status_changed",
   "runbook.published",
 ] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
-export type WebhookPayload = {
-  event: WebhookEvent;
-  delivery: string;
-  sentAt: string;
-  data: Record<string, unknown>;
-};
+const RETRY_DELAYS_MS = [0, 2_000, 10_000];
 
-/**
- * Fire-and-forget outbound webhook delivery with an HMAC-SHA256 signature so
- * receivers can authenticate the call. Failures never break the request that
- * triggered them; the outcome is recorded on the webhook row.
- */
-export async function dispatchWebhooks(event: WebhookEvent, data: Record<string, unknown>) {
-  const targets = await db.select().from(webhooks).where(eq(webhooks.active, true));
-  const matched = targets.filter((hook) => hook.events.includes(event));
-  if (matched.length === 0) return;
+async function attempt(hook: Webhook, event: string, delivery: string, body: string) {
+  try {
+    const response = await fetch(hook.url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "OpsDeckBook-Webhook/2.0",
+        "x-opsdeck-event": event,
+        "x-opsdeck-delivery": delivery,
+        "x-opsdeck-signature": signPayload(hook.secret, body),
+      },
+      body,
+      signal: AbortSignal.timeout(5000),
+    });
+    return { status: response.status, error: response.ok ? null : `receiver responded ${response.status}` };
+  } catch (cause) {
+    return { status: null, error: cause instanceof Error ? cause.message : "delivery failed" };
+  }
+}
 
-  await Promise.all(
-    matched.map(async (hook) => {
-      const payload: WebhookPayload = {
-        event,
-        delivery: randomUUID(),
-        sentAt: new Date().toISOString(),
-        data,
-      };
-      const body = JSON.stringify(payload);
-      let status: number | null = null;
-      let error: string | null = null;
+/** One signed delivery. The outcome is stored on the webhook row either way. */
+export async function deliverWebhook(hook: Webhook, event: WebhookEvent | "test", data: Record<string, unknown>, retry = false) {
+  const delivery = randomUUID();
+  const body = JSON.stringify({ event, delivery, sentAt: new Date().toISOString(), data });
 
-      try {
-        const response = await fetch(hook.url, {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "user-agent": "OpsDeckBook-Webhook/1.0",
-            "x-opsdeck-event": event,
-            "x-opsdeck-delivery": payload.delivery,
-            "x-opsdeck-signature": signPayload(hook.secret, body),
-          },
-          body,
-          signal: AbortSignal.timeout(4000),
-        });
-        status = response.status;
-        if (!response.ok) error = `receiver responded ${response.status}`;
-      } catch (cause) {
-        error = cause instanceof Error ? cause.message : "delivery failed";
-      }
+  let result = await attempt(hook, event, delivery, body);
+  for (const delay of retry ? RETRY_DELAYS_MS.slice(1) : []) {
+    // A 4xx means the receiver understood and refused; repeating cannot help.
+    const permanent = result.status !== null && result.status >= 400 && result.status < 500 && result.status !== 429;
+    if (!result.error || permanent) break;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    result = await attempt(hook, event, delivery, body);
+  }
 
-      await db
-        .update(webhooks)
-        .set({ lastStatus: status, lastError: error, lastDeliveryAt: new Date() })
-        .where(eq(webhooks.id, hook.id));
+  await db
+    .update(webhooks)
+    .set({ lastStatus: result.status, lastError: result.error, lastDeliveryAt: new Date() })
+    .where(eq(webhooks.id, hook.id));
+  if (result.error && event !== "test") {
+    await db.insert(activityLog).values({
+      actorName: "system",
+      verb: "failed",
+      entity: "webhook",
+      entityId: hook.id,
+      summary: `webhook “${hook.name}” failed for ${event}: ${result.error}`,
+      meta: { status: result.status },
+    });
+  }
+  return result;
+}
 
-      if (error) {
-        await db.insert(activityLog).values({
-          actorName: "system",
-          verb: "delivered",
-          entity: "webhook",
-          entityId: hook.id,
-          summary: `webhook “${hook.name}” failed for ${event}: ${error}`,
-          meta: { status },
-        });
-      }
-    }),
-  );
+/** Queues an event for every active subscriber and returns immediately. */
+export function dispatchWebhooks(event: WebhookEvent, data: Record<string, unknown>) {
+  background(`webhook ${event}`, async () => {
+    const targets = await db.select().from(webhooks).where(eq(webhooks.active, true));
+    await Promise.all(targets.filter((hook) => hook.events.includes(event)).map((hook) => deliverWebhook(hook, event, data, true)));
+  });
 }

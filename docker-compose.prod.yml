@@ -4,7 +4,7 @@
 #
 # Adds: init (proper signal handling / zombie reaping), resource limits, log
 # rotation, read-only container filesystem with a writable tmpfs, automatic
-# restart and an internal-only database (no published port).
+# restart, an internal-only database (no published port) and daily backups.
 
 services:
   db:
@@ -29,10 +29,6 @@ services:
     tmpfs:
       - /tmp:size=64m
       - /app/.next/cache:size=256m
-    environment:
-      NODE_ENV: production
-      # Optional: protects the Prometheus endpoint with a bearer token.
-      METRICS_TOKEN: ${METRICS_TOKEN:-}
     deploy:
       resources:
         limits:
@@ -49,26 +45,34 @@ services:
         soft: 65536
         hard: 65536
 
-  # Optional automated backup sidecar. Dumps the database on a schedule,
-  # gzips it into ./backups, prunes by retention, and optionally pushes to
-  # S3-compatible storage. Uncomment to enable; `make backup` still works
-  # for on-demand dumps alongside this.
-  # backup:
-  #   image: postgres:17-alpine
-  #   restart: unless-stopped
-  #   depends_on:
-  #     db:
-  #       condition: service_healthy
-  #   environment:
-  #     PGHOST: db
-  #     PGUSER: ${POSTGRES_USER:-opsdeck}
-  #     PGPASSWORD: ${POSTGRES_PASSWORD:-opsdeck}
-  #     PGDATABASE: ${POSTGRES_DB:-opsdeckbook}
-  #     BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
-  #     BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
-  #     BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
-  #   entrypoint: ["/bin/sh", "/opt/backup.sh"]
-  #   volumes:
-  #     - ./docker/backup.sh:/opt/backup.sh:ro
-  #     - ./backups:/backups
-  #   networks: [opsdeck]
+  # Dumps the database into ./backups, checks every dump and prunes old ones.
+  # Copy that folder to another machine: a backup next to the database does not
+  # survive the loss of the host.
+  backup:
+    image: postgres:17-alpine
+    restart: always
+    init: true
+    logging: *logging
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-opsdeck}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-opsdeck}
+      PGDATABASE: ${POSTGRES_DB:-opsdeckbook}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+    entrypoint: ["/bin/sh", "/opt/backup.sh"]
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/opt/backup.sh", "check"]
+      interval: 10m
+      timeout: 10s
+      retries: 2
+      start_period: 5m
+    volumes:
+      - ./docker/backup.sh:/opt/backup.sh:ro
+      - ./backups:/backups
+    networks:
+      - opsdeck

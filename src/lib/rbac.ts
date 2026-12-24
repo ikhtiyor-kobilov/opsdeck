@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { permissions, rolePermissions, roles } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth";
+import { translate } from "@/lib/dictionaries";
 
 /**
  * Permission catalogue. Roles↔permissions live in Postgres (`roles`,
@@ -13,7 +14,7 @@ import type { SessionUser } from "@/lib/auth";
 export const PERMISSION_CATALOGUE: { key: string; category: string; description: string }[] = [
   { key: "content:read", category: "content", description: "Read the console" },
   { key: "content:write", category: "content", description: "Create and edit runbooks, services, incidents" },
-  { key: "content:delete", category: "content", description: "Delete runbooks, services and incidents" },
+  { key: "content:delete", category: "content", description: "Delete runbooks and services" },
   { key: "incident:command", category: "incidents", description: "Declare and command incidents" },
   {
     key: "incident:edit-core",
@@ -22,21 +23,26 @@ export const PERMISSION_CATALOGUE: { key: string; category: string; description:
   },
   { key: "runbook:run", category: "runbooks", description: "Execute runbooks as guided runs" },
   { key: "runbook:publish", category: "runbooks", description: "Publish runbooks" },
-  { key: "oncall:manage", category: "operations", description: "Schedule on-call shifts" },
   { key: "reminder:manage", category: "operations", description: "Create alarms and reminders" },
   { key: "team:manage", category: "admin", description: "Manage members and roles" },
   { key: "rbac:manage", category: "admin", description: "Edit the permission matrix" },
   { key: "integrations:manage", category: "admin", description: "Manage webhooks and alerting" },
+  { key: "alert:manage", category: "operations", description: "Acknowledge, resolve and escalate alerts" },
+  { key: "alert:configure", category: "admin", description: "Manage alert integrations and escalation policies" },
+  { key: "note:write", category: "knowledge", description: "Write notes" },
+  { key: "document:write", category: "knowledge", description: "Write documents and guides, upload files" },
+  { key: "sheet:write", category: "knowledge", description: "Create tables and fill them in" },
+  { key: "workspace:manage", category: "admin", description: "Open the control panel: sections, workspace settings, everybody's content" },
+  { key: "task:manage", category: "operations", description: "Create and work tasks" },
+  { key: "change:request", category: "changes", description: "Raise and implement change requests" },
+  { key: "change:approve", category: "changes", description: "Approve or reject change requests" },
 ];
 
-export const ROLE_KEYS = ["admin", "editor", "viewer"] as const;
-export type RoleKey = (typeof ROLE_KEYS)[number];
+/** Any of these opens the control panel; each of its pages checks its own. */
+export const ADMIN_PERMISSIONS = ["workspace:manage", "team:manage", "integrations:manage", "alert:configure"];
 
-export const ROLE_LABELS: Record<RoleKey, { uz: string; en: string; ru: string }> = {
-  admin: { uz: "Admin", en: "Admin", ru: "Админ" },
-  editor: { uz: "Editor", en: "Editor", ru: "Редактор" },
-  viewer: { uz: "Viewer", en: "Viewer", ru: "Наблюдатель" },
-};
+export const ROLE_KEYS = ["admin", "editor", "operator", "viewer"] as const;
+export type RoleKey = (typeof ROLE_KEYS)[number];
 
 const DEFAULT_MATRIX: Record<string, string[]> = {
   admin: PERMISSION_CATALOGUE.map((p) => p.key),
@@ -47,8 +53,26 @@ const DEFAULT_MATRIX: Record<string, string[]> = {
     "incident:command",
     "runbook:run",
     "runbook:publish",
-    "oncall:manage",
     "reminder:manage",
+    "alert:manage",
+    "note:write",
+    "document:write",
+    "sheet:write",
+    "task:manage",
+    "change:request",
+  ],
+  // Engineer: runs runbooks and works incidents, does not curate knowledge or access.
+  operator: [
+    "content:read",
+    "incident:command",
+    "runbook:run",
+    "reminder:manage",
+    "alert:manage",
+    "note:write",
+    "document:write",
+    "sheet:write",
+    "task:manage",
+    "change:request",
   ],
   viewer: ["content:read"],
 };
@@ -62,7 +86,7 @@ const globalForRbac = globalThis as typeof globalThis & {
 
 const CACHE_TTL_MS = 30_000;
 
-export function invalidateRbacCache() {
+function invalidateRbacCache() {
   globalForRbac.__opsdeckRbacMatrix = undefined;
   globalForRbac.__opsdeckRbacLoadedAt = undefined;
 }
@@ -72,6 +96,7 @@ async function loadMatrix(force = false): Promise<Matrix> {
   if (fresh && !force && globalForRbac.__opsdeckRbacMatrix) return globalForRbac.__opsdeckRbacMatrix;
 
   const matrix: Matrix = new Map();
+  let loaded = false;
   try {
     const rows = await db.select().from(rolePermissions);
     for (const row of rows) {
@@ -79,12 +104,15 @@ async function loadMatrix(force = false): Promise<Matrix> {
       set.add(row.permissionKey);
       matrix.set(row.roleKey, set);
     }
+    loaded = rows.length > 0;
   } catch {
     /* database not ready — fall back to the code-level defaults below */
   }
 
+  // A role with every permission revoked has no rows. That is a decision, not
+  // missing data, so defaults only apply when the table could not be read.
   for (const [role, perms] of Object.entries(DEFAULT_MATRIX)) {
-    if (!matrix.has(role)) matrix.set(role, new Set(perms));
+    if (!matrix.has(role)) matrix.set(role, new Set(loaded ? [] : perms));
   }
 
   globalForRbac.__opsdeckRbacMatrix = matrix;
@@ -92,42 +120,38 @@ async function loadMatrix(force = false): Promise<Matrix> {
   return matrix;
 }
 
-/** Seed the RBAC tables. Idempotent — safe to call on every boot. */
+/**
+ * Seed the RBAC tables. Idempotent, and careful about upgrades: default grants
+ * are only written for a role or permission that did not exist yet. Re-adding
+ * the whole matrix on every boot would silently undo what an administrator
+ * revoked.
+ */
 export async function ensureRbacSeeded() {
-  for (const role of ROLE_KEYS) {
-    await db
-      .insert(roles)
-      .values({ key: role, name: role, isSystem: true })
-      .onConflictDoNothing();
-  }
+  const newRoles = await db
+    .insert(roles)
+    .values(ROLE_KEYS.map((key) => ({ key, name: translate("en", `role.${key}`), isSystem: true })))
+    .onConflictDoNothing()
+    .returning({ key: roles.key });
+  const newPermissions = await db
+    .insert(permissions)
+    .values(PERMISSION_CATALOGUE)
+    .onConflictDoNothing()
+    .returning({ key: permissions.key });
 
-  const existingPermissions = await db.select().from(permissions);
-  const known = new Set(existingPermissions.map((p) => p.key));
-  for (const permission of PERMISSION_CATALOGUE) {
-    if (!known.has(permission.key)) {
-      await db.insert(permissions).values(permission).onConflictDoNothing();
-    }
-  }
-
-  await db
-    .insert(rolePermissions)
-    .values(
-      Object.entries(DEFAULT_MATRIX).flatMap(([role, perms]) =>
-        perms.map((permissionKey) => ({ roleKey: role, permissionKey })),
-      ),
-    )
-    .onConflictDoNothing();
+  const freshRoles = new Set(newRoles.map((r) => r.key));
+  const freshPermissions = new Set(newPermissions.map((p) => p.key));
+  const grants = Object.entries(DEFAULT_MATRIX).flatMap(([roleKey, keys]) =>
+    keys
+      .filter((key) => freshRoles.has(roleKey) || freshPermissions.has(key))
+      .map((permissionKey) => ({ roleKey, permissionKey })),
+  );
+  if (grants.length > 0) await db.insert(rolePermissions).values(grants).onConflictDoNothing();
 
   await loadMatrix(true);
 }
 
 export async function getMatrix(): Promise<Matrix> {
   return loadMatrix();
-}
-
-export async function roleHasPermission(role: string, permission: string): Promise<boolean> {
-  const matrix = await loadMatrix();
-  return matrix.get(role)?.has(permission) ?? false;
 }
 
 /** Synchronous check against the cached matrix (DB-backed once warmed). */
@@ -140,10 +164,6 @@ export function hasPermission(role: string | undefined | null, permission: strin
 
 export function canWrite(user: SessionUser | null, permission = "content:write") {
   return hasPermission(user?.role, permission);
-}
-
-export function isAdmin(user: SessionUser | null) {
-  return hasPermission(user?.role, "team:manage");
 }
 
 export async function grantPermission(roleKey: string, permissionKey: string, granted: boolean) {

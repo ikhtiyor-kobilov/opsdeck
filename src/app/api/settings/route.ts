@@ -1,8 +1,11 @@
-import { json, readBody, withAuth, withWriter } from "@/lib/api";
+import { apiError, json, readBody, withAuth } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
+import { background } from "@/lib/background";
+import { setBotCommands } from "@/lib/telegram";
+import { EFFECTS } from "@/lib/preferences";
 import { hasPermission } from "@/lib/rbac";
+import { SECTION_KEYS, SECTION_ROLES } from "@/lib/sections";
 import { getSettings, updateSettings, type AppSettings } from "@/lib/settings";
-import { sendTelegramToDefaultChat } from "@/lib/telegram";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -10,17 +13,21 @@ export const dynamic = "force-dynamic";
 const settingsSchema = z.object({
   telegram: z
     .object({
-      botToken: z.string().max(200).optional(),
+      botToken: z.string().max(200).nullable().optional(),
       defaultChatId: z.string().max(64).optional(),
       alertOnDeclare: z.boolean().optional(),
       alertOnResolve: z.boolean().optional(),
       alertOnReminders: z.boolean().optional(),
-      alertOnOncall: z.boolean().optional(),
       alertOnEscalation: z.boolean().optional(),
+      alertOnTasks: z.boolean().optional(),
       pollingEnabled: z.boolean().optional(),
     })
     .optional(),
+  statusPagePublic: z.boolean().optional(),
   slaSev1Minutes: z.number().int().min(5).max(240).optional(),
+  workspaceName: z.string().trim().max(40).optional(),
+  effects: z.enum(EFFECTS).optional(),
+  sections: z.partialRecord(z.enum(SECTION_KEYS), z.array(z.enum(SECTION_ROLES))).optional(),
 });
 
 function mask(settings: AppSettings) {
@@ -41,38 +48,20 @@ function mask(settings: AppSettings) {
 }
 
 export const GET = withAuth(async ({ user }) => {
-  if (!hasPermission(user.role, "integrations:manage")) {
-    return json({ error: "Insufficient permissions" }, 403);
-  }
-  const appSettings = await getSettings(true);
-  return json({ settings: mask(appSettings) });
+  if (!["integrations:manage", "workspace:manage"].some((permission) => hasPermission(user.role, permission))) return apiError("Insufficient permissions", 403);
+  return json({ settings: mask(await getSettings(true)) });
 });
 
-export const PATCH = withWriter(async ({ user, request }) => {
-  if (!hasPermission(user.role, "integrations:manage")) {
-    return json({ error: "Insufficient permissions" }, 403);
-  }
+export const PATCH = withAuth(async ({ user, request }) => {
+  const { telegram, ...workspace } = await readBody(request, settingsSchema);
+  // Two areas, two permissions: whoever connects the bot does not decide what others may open.
+  if (telegram && !hasPermission(user.role, "integrations:manage")) return apiError("Insufficient permissions", 403);
+  if (Object.keys(workspace).length > 0 && !hasPermission(user.role, "workspace:manage")) return apiError("Insufficient permissions", 403);
 
-  const input = await readBody(request, settingsSchema);
-  const current = await getSettings(true);
-  const incoming = input.telegram ?? {};
-
-  // an empty token string means "keep the stored one" — the UI sends a mask
-  const botToken =
-    incoming.botToken === undefined || incoming.botToken === ""
-      ? current.telegram.botToken
-      : incoming.botToken.includes("••")
-        ? current.telegram.botToken
-        : incoming.botToken;
-
-  const next = await updateSettings({
-    ...(input.slaSev1Minutes !== undefined ? { slaSev1Minutes: input.slaSev1Minutes } : {}),
-    telegram: {
-      ...current.telegram,
-      ...incoming,
-      botToken,
-    },
-  });
+  // The form never receives the stored token: empty keeps it, null removes it.
+  const { botToken: sent, ...flags } = telegram ?? {};
+  const botToken = sent === null ? "" : sent?.trim() || undefined;
+  const next = await updateSettings({ ...workspace, telegram: { ...flags, ...(botToken === undefined ? {} : { botToken }) } });
 
   await logActivity({
     actorId: user.id,
@@ -80,32 +69,11 @@ export const PATCH = withWriter(async ({ user, request }) => {
     verb: "updated",
     entity: "settings",
     entityId: null,
-    summary: incoming.botToken
-      ? "updated the Telegram alerting credentials"
-      : "updated alerting settings",
+    summary: sent !== undefined && sent !== "" ? "updated the Telegram alerting credentials" : workspace.sections ? "changed which sections are open" : telegram ? "updated alerting settings" : "updated workspace settings",
   });
+
+  // A new bot starts without its command menu; Telegram being unreachable must not fail the save.
+  if (botToken) background("telegram commands", () => setBotCommands(botToken));
 
   return json({ settings: mask(next) });
-});
-
-export const PUT = withWriter(async ({ user }) => {
-  if (!hasPermission(user.role, "integrations:manage")) {
-    return json({ error: "Insufficient permissions" }, 403);
-  }
-  const appSettings = await getSettings(true);
-  if (!appSettings.telegram.botToken) {
-    return json({ error: "Telegram bot token is not configured" }, 422);
-  }
-  const result = await sendTelegramToDefaultChat(
-    "🔔 <b>OpsDeckBook</b> — test xabari. Telegram alerting ishlamoqda.",
-  );
-  await logActivity({
-    actorId: user.id,
-    actorName: user.name,
-    verb: "tested",
-    entity: "settings",
-    entityId: null,
-    summary: result.ok ? "sent a Telegram test message" : `Telegram test failed: ${result.error}`,
-  });
-  return json(result, result.ok ? 200 : 422);
 });

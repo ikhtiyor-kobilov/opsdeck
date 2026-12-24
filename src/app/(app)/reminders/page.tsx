@@ -1,68 +1,62 @@
 import type { Metadata } from "next";
-import { AlarmClock, Bell, Send } from "lucide-react";
-import { PageHeader, Stat } from "@/components/ui";
-import { SpotlightPanel } from "@/components/motion";
-import { ReminderDoneList, ReminderForm, ReminderList } from "@/components/reminder-manager";
-import { getCurrentUser } from "@/lib/auth";
+import Link from "next/link";
+import { NewReminder, ReminderRow } from "@/components/reminder-manager";
+import { Time } from "@/components/time";
+import { EmptyState, PageHeader, Panel, PanelHeader } from "@/components/ui";
+import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { listReminders } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
 import { getSettings, telegramConfigured } from "@/lib/settings";
 
-export const metadata: Metadata = { title: "Alarms" };
-export const dynamic = "force-dynamic";
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("nav.reminders") };
+}
 
 export default async function RemindersPage() {
-  const [{ t }, user] = await Promise.all([getI18n(), getCurrentUser()]);
-  if (!user) return null;
-
-  const [reminders, appSettings] = await Promise.all([listReminders(user.id), getSettings()]);
-
-  // eslint-disable-next-line react-hooks/purity -- "overdue" is computed from the real current time
-  const now = Date.now();
-  const overdue = reminders.open.filter(
-    (r) => new Date(r.dueAt).getTime() < now && !r.notifiedAt,
-  ).length;
-  const notified = reminders.open.filter((r) => r.notifiedAt).length;
-  const telegramReady = telegramConfigured(appSettings) && Boolean(user.telegramChatId);
+  const [{ t }, user] = await Promise.all([getI18n(), requireSection("reminders")]);
+  const [{ open, done }, settings] = await Promise.all([listReminders(user.id), getSettings()]);
+  const telegramReady = telegramConfigured(settings) && Boolean(user.telegramChatId);
+  const canManage = canWrite(user, "reminder:manage");
+  const now = new Date();
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow={t("nav.operations")}
-        title={t("rem.title")}
-        description={t("rem.description")}
-      />
-
-      <div className="stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label={t("rem.upcoming")} value={reminders.open.length} icon={<AlarmClock size={15} />} tone="accent" />
-        <Stat label={t("rem.overdue")} value={overdue} icon={<AlarmClock size={15} />} tone={overdue ? "danger" : "ok"} />
-        <Stat label={t("nt.title")} value={notified} icon={<Bell size={15} />} tone="warn" />
-        <SpotlightPanel className="p-5">
-          <div className="flex items-center justify-between gap-3">
-            <span className="label">Telegram</span>
-            <Send size={15} className={telegramReady ? "text-emerald-300" : "text-faint"} />
-          </div>
-          <div
-            className={`mt-3 font-mono text-[15px] font-semibold ${
-              telegramReady ? "text-emerald-300" : "text-faint"
-            }`}
-          >
-            {telegramReady ? "ready" : t("int.notConfigured")}
-          </div>
-          <div className="mt-2 text-[11px] leading-relaxed text-faint">{t("int.remindersDesc")}</div>
-        </SpotlightPanel>
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[1fr_340px]">
-        <div className="space-y-4">
-          <ReminderList open={reminders.open} />
-          <ReminderDoneList done={reminders.done} />
-        </div>
-        <aside className="space-y-4">
-          <ReminderForm canCreate={canWrite(user, "reminder:manage")} />
-        </aside>
-      </div>
+    <div className="max-w-[980px] space-y-4">
+      <PageHeader title={t("nav.reminders")} description={t("rem.description")} />
+      {canManage ? <NewReminder telegramReady={telegramReady} /> : null}
+      {canManage && !telegramReady ? (
+        <p className="text-[14px] text-muted">
+          {t("rem.telegramOff")}{" "}
+          <Link href="/settings?tab=notifications" className="link">
+            {t("nav.settings")}
+          </Link>
+        </p>
+      ) : null}
+      <Panel as="section">
+        {open.length === 0 ? (
+          <EmptyState title={t("rem.none")} description={t("rem.noneHint")} />
+        ) : (
+          <ul className="divide-y divide-line">
+            {open.map((reminder) => (
+              <ReminderRow key={reminder.id} reminder={reminder} ringing={(reminder.snoozedUntil ?? reminder.dueAt) <= now} canManage={canManage} />
+            ))}
+          </ul>
+        )}
+      </Panel>
+      {done.length > 0 ? (
+        <Panel as="section">
+          <PanelHeader title={t("rem.done")} />
+          <ul className="divide-y divide-line">
+            {done.map((reminder) => (
+              <li key={reminder.id} className="flex items-center gap-4 px-4 py-2.5 text-[14px] text-muted">
+                <span className="min-w-0 flex-1 truncate line-through">{reminder.title}</span>
+                <Time value={reminder.doneAt} />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
     </div>
   );
 }

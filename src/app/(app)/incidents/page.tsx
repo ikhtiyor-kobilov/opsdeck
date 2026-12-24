@@ -1,163 +1,92 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CircleAlert, MessageSquare, Plus, User } from "lucide-react";
-import { Chip, EmptyState, PageHeader, Panel } from "@/components/ui";
+import { Plus } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
-import { Elapsed } from "@/components/elapsed";
-import { canWrite, getCurrentUser } from "@/lib/auth";
-import { listIncidents } from "@/lib/queries";
-import { INCIDENT_STATUS, SEVERITY, formatDateTime, relativeTime } from "@/lib/utils";
+import { Elapsed, Time } from "@/components/time";
+import { Chip, EmptyState, PageHeader, Panel, PanelHeader } from "@/components/ui";
+import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
+import { listIncidents } from "@/lib/queries";
+import { canWrite } from "@/lib/rbac";
+import { INCIDENT_STATUS, INCIDENT_STATUS_ORDER, SEVERITY, SEVERITY_ORDER, cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Incidents" };
-export const dynamic = "force-dynamic";
-
-export default async function IncidentsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ status?: string; severity?: string; q?: string }>;
-}) {
+export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
-  const params = await searchParams;
-  const [user, incidents] = await Promise.all([getCurrentUser(), listIncidents(params)]);
+  return { title: t("inc.title") };
+}
 
-  const open = incidents.filter((i) => i.status !== "resolved");
-  const resolved = incidents.filter((i) => i.status === "resolved");
+export default async function IncidentsPage({ searchParams }: { searchParams: Promise<{ status?: string; severity?: string; q?: string }> }) {
+  const [{ t }, params] = await Promise.all([getI18n(), searchParams]);
+  const [user, incidents] = await Promise.all([requireSection("incidents"), listIncidents(params)]);
+  const canDeclare = canWrite(user, "incident:command");
+  const filtered = Boolean(params.q || params.status || params.severity);
 
-  const Row = ({ incident }: { incident: (typeof incidents)[number] }) => (
-    <li className="animate-fade-up">
-      <Link
-        href={`/incidents/${incident.id}`}
-        className="group flex flex-wrap items-center gap-4 px-5 py-4 transition hover:bg-white/[0.03]"
-      >
-        <Chip className={SEVERITY[incident.severity].className}>
-          {SEVERITY[incident.severity].label}
-        </Chip>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14px] font-medium text-ink transition group-hover:text-accent">
-            {incident.title}
-          </p>
-          <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-faint">
-            <span>{incident.ref}</span>
-            <span>·</span>
-            <span>{incident.serviceName ?? "unassigned"}</span>
-            <span>·</span>
-            <span className="flex items-center gap-1">
-              <User size={11} /> {incident.commanderName ?? "none"}
-            </span>
-            <span>·</span>
-            <span className="flex items-center gap-1">
-              <MessageSquare size={11} /> {Number(incident.updates)} updates
-            </span>
-          </p>
-        </div>
-        <div className="flex items-center gap-5 text-right">
-          <div>
-            <p className="font-mono text-[13px] text-accent tabular-nums">
-              <Elapsed since={incident.detectedAt} until={incident.resolvedAt} />
-            </p>
-            <p className="label mt-0.5 flex items-center justify-end gap-1.5">
-              <span
-                className={`size-1.5 rounded-full ${INCIDENT_STATUS[incident.status].dot}`}
-              />
-              {INCIDENT_STATUS[incident.status].label}
-            </p>
-          </div>
-          <div className="hidden w-28 text-right sm:block">
-            <p className="text-[11.5px] text-muted">{relativeTime(incident.detectedAt)}</p>
-            <p className="font-mono text-[10px] text-faint">
-              {formatDateTime(incident.detectedAt)}
-            </p>
-          </div>
-        </div>
-      </Link>
-    </li>
-  );
+  const groups = [
+    { title: t("inc.activeTitle"), rows: incidents.filter((i) => i.status !== "resolved") },
+    { title: t("inc.closedTitle"), rows: incidents.filter((i) => i.status === "resolved") },
+  ].filter((group) => group.rows.length > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
-        eyebrow={t("nav.command")}
         title={t("inc.title")}
-        description={t("inc.description")}
         actions={
-          canWrite(user) ? (
+          canDeclare ? (
             <Link href="/incidents/new" className="btn btn-primary">
-              <Plus size={15} /> Declare incident
+              <Plus size={16} /> {t("inc.declare")}
             </Link>
           ) : null
         }
       />
+      <FilterBar
+        placeholder={t("inc.search")}
+        filters={[
+          {
+            key: "status",
+            label: t("common.status"),
+            options: [
+              { value: "all", label: t("inc.anyStatus") },
+              { value: "open", label: t("inc.openOnly") },
+              ...INCIDENT_STATUS_ORDER.slice(1).map((value) => ({ value, label: t(`status.${value}`) })),
+            ],
+          },
+          {
+            key: "severity",
+            label: t("common.severity"),
+            options: [{ value: "all", label: t("inc.anySeverity") }, ...SEVERITY_ORDER.map((value) => ({ value, label: `${SEVERITY[value].label}, ${t(`sev.${value}.title`).toLowerCase()}` }))],
+          },
+        ]}
+      />
 
-      <Panel className="p-4">
-        <FilterBar
-          placeholder="Search by title or reference (INC-1042)…"
-          filters={[
-            {
-              key: "status",
-              label: "Status",
-              options: [
-                { value: "all", label: "All statuses" },
-                { value: "open", label: "Open only" },
-                { value: "investigating", label: "Investigating" },
-                { value: "identified", label: "Identified" },
-                { value: "monitoring", label: "Monitoring" },
-                { value: "resolved", label: "Resolved" },
-              ],
-            },
-            {
-              key: "severity",
-              label: "Severity",
-              options: [
-                { value: "all", label: "All severities" },
-                { value: "sev1", label: "SEV1 critical" },
-                { value: "sev2", label: "SEV2 high" },
-                { value: "sev3", label: "SEV3 moderate" },
-                { value: "sev4", label: "SEV4 low" },
-              ],
-            },
-          ]}
-        />
-      </Panel>
-
-      {incidents.length === 0 ? (
+      {groups.length === 0 ? (
         <Panel>
-          <EmptyState
-            icon={<CircleAlert size={20} />}
-            title={t("common.noResults")}
-            description="Nothing matches these filters — which might be excellent news."
-          />
+          <EmptyState title={filtered ? t("common.noResults") : t("inc.none")} description={filtered ? t("common.noResultsHint") : t("inc.noneHint")} />
         </Panel>
       ) : (
-        <div className="space-y-6">
-          {open.length > 0 ? (
-            <Panel>
-              <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-                <h2 className="text-[14px] font-semibold">Active ({open.length})</h2>
-                <span className="label">live timers</span>
-              </div>
-              <ul className="divide-y divide-line/70">
-                {open.map((incident) => (
-                  <Row key={incident.id} incident={incident} />
-                ))}
-              </ul>
-            </Panel>
-          ) : null}
-
-          {resolved.length > 0 ? (
-            <Panel>
-              <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-                <h2 className="text-[14px] font-semibold">Closed ({resolved.length})</h2>
-                <span className="label">last 30 retained</span>
-              </div>
-              <ul className="divide-y divide-line/70">
-                {resolved.map((incident) => (
-                  <Row key={incident.id} incident={incident} />
-                ))}
-              </ul>
-            </Panel>
-          ) : null}
-        </div>
+        groups.map((group) => (
+          <Panel key={group.title} as="section">
+            <PanelHeader title={group.title} action={<span className="figure text-[15px] text-muted">{group.rows.length}</span>} />
+            <ul className="divide-y divide-line">
+              {group.rows.map((incident) => (
+                <li key={incident.id}>
+                  <Link href={`/incidents/${incident.id}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-surface-2 md:grid-cols-[62px_84px_1fr_150px_130px_96px]">
+                    <Chip className={cn(SEVERITY[incident.severity].className, "justify-center")}>{SEVERITY[incident.severity].label}</Chip>
+                    <span className="figure text-[13.5px] text-muted max-md:hidden">{incident.ref}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[15px] font-medium">{incident.title}</span>
+                      <span className="block truncate text-[13px] text-muted">
+                        {[incident.serviceName, incident.commanderName].filter(Boolean).join(", ") || t("inc.noCommander")}
+                      </span>
+                    </span>
+                    <span className={cn("text-[14px] font-medium max-md:hidden", INCIDENT_STATUS[incident.status].text)}>{t(`status.${incident.status}`)}</span>
+                    <Time value={incident.detectedAt} className="figure text-[13px] text-muted max-md:hidden" />
+                    <Elapsed since={incident.detectedAt} until={incident.resolvedAt} className="figure text-right text-[14.5px]" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        ))
       )}
     </div>
   );

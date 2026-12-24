@@ -34,17 +34,24 @@ async function main() {
 
   // Wait for Postgres to accept connections (compose starts app after healthcheck,
   // but this makes the image robust when run standalone).
-  const client = new pg.Client({ connectionString });
+  let client;
   for (let attempt = 1; attempt <= 20; attempt += 1) {
+    // A client whose first connect failed cannot be reused.
+    client = new pg.Client({ connectionString });
     try {
       await client.connect();
       break;
     } catch (error) {
+      await client.end().catch(() => {});
       if (attempt === 20) throw error;
       log(`database not ready (${error.message}) — retry ${attempt}/20`);
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
   }
+
+  // Replicas may start together; the second waits here and then finds the
+  // schema up to date. The lock goes away with the connection.
+  await client.query("select pg_advisory_lock(hashtext($1))", [TABLE]);
 
   await client.query(`
     create table if not exists ${TABLE} (

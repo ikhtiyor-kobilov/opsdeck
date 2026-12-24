@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
+import { secretsMatch } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -32,11 +33,8 @@ function render(metrics: Gauge[]) {
  * (recommended for the Prometheus scraper).
  */
 export async function GET(request: Request) {
-  const token = process.env.METRICS_TOKEN;
   const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  const authorised = Boolean(
-    (token && bearer && bearer === token) || (await getCurrentUser()),
-  );
+  const authorised = secretsMatch(bearer, process.env.METRICS_TOKEN) || Boolean(await getCurrentUser());
   if (!authorised) {
     return new Response("Unauthorized\n", { status: 401, headers: { "content-type": "text/plain" } });
   }
@@ -46,15 +44,24 @@ export async function GET(request: Request) {
       count(*) filter (where status <> 'resolved')::int as open_total,
       count(*) filter (where severity = 'sev1' and status <> 'resolved')::int as sev1_total,
       count(*) filter (where severity = 'sev2' and status <> 'resolved')::int as sev2_total,
-      count(*) filter (where status <> 'resolved' and detected_at > now() - interval '24 hours')::int as open_24h,
+      count(*) filter (where detected_at > now() - interval '24 hours')::int as declared_24h,
       count(*) filter (where resolved_at > now() - interval '7 days')::int as resolved_7d,
       coalesce(avg(extract(epoch from (resolved_at - detected_at)))
         filter (where resolved_at > now() - interval '7 days'), 0)::float as mttr_7d,
       (select count(*)::int from runbooks where status = 'published') as runbooks_published,
       (select count(*)::int from services where status <> 'operational') as services_degraded,
       (select count(*)::int from services) as services_total,
-      (select count(*)::int from oncall_shifts where starts_at <= now() and ends_at >= now()) as oncall_active,
-      (select count(*)::int from users where active) as users_active
+      (select count(*)::int from runbooks where status = 'published' and updated_at < now() - interval '180 days') as runbooks_stale,
+      (select count(*)::int from runs where status = 'running') as runs_active,
+      (select count(*)::int from runs where status = 'completed' and completed_at > now() - interval '24 hours') as runs_completed,
+      (select count(*)::int from runs where status = 'aborted' and completed_at > now() - interval '24 hours') as runs_aborted,
+      (select count(*)::int from users where active) as users_active,
+      (select count(*)::int from alerts where status = 'firing' and severity = 'critical') as alerts_firing_critical,
+      (select count(*)::int from alerts where status = 'firing' and severity = 'warning') as alerts_firing_warning,
+      (select count(*)::int from alerts where status = 'acknowledged') as alerts_acknowledged,
+      (select coalesce(max(extract(epoch from now() - firing_since)), 0)::float from alerts where status = 'firing') as alert_oldest,
+      (select count(*)::int from tasks where status <> 'done') as tasks_open,
+      (select count(*)::int from changes where status = 'in_progress') as changes_active
     from incidents
   `);
   const row = (result.rows as Record<string, unknown>[])[0] ?? {};
@@ -81,7 +88,7 @@ export async function GET(request: Request) {
     {
       name: "opsdeck_incidents_declared_24h",
       help: "Incidents declared in the last 24 hours",
-      value: Number(row.open_24h ?? 0),
+      value: Number(row.declared_24h ?? 0),
     },
     {
       name: "opsdeck_incidents_resolved_7d",
@@ -108,16 +115,21 @@ export async function GET(request: Request) {
       help: "Services not in operational state",
       value: Number(row.services_degraded ?? 0),
     },
-    {
-      name: "opsdeck_oncall_active",
-      help: "On-call shifts active right now",
-      value: Number(row.oncall_active ?? 0),
-    },
+    { name: "opsdeck_runbooks_stale", help: "Published runbooks nobody has reviewed for 180 days", value: Number(row.runbooks_stale ?? 0) },
+    { name: "opsdeck_runs_active", help: "Runbook executions in progress", value: Number(row.runs_active ?? 0) },
+    { name: "opsdeck_runs_finished_24h", help: "Runbook executions finished in the last 24 hours", value: Number(row.runs_completed ?? 0), labels: { outcome: "completed" } },
+    { name: "opsdeck_runs_finished_24h", help: "Runbook executions finished in the last 24 hours", value: Number(row.runs_aborted ?? 0), labels: { outcome: "aborted" } },
     {
       name: "opsdeck_users_active",
       help: "Active workspace members",
       value: Number(row.users_active ?? 0),
     },
+    { name: "opsdeck_alerts_firing", help: "Unacknowledged alerts by severity", value: Number(row.alerts_firing_critical ?? 0), labels: { severity: "critical" } },
+    { name: "opsdeck_alerts_firing", help: "Unacknowledged alerts by severity", value: Number(row.alerts_firing_warning ?? 0), labels: { severity: "warning" } },
+    { name: "opsdeck_alerts_acknowledged", help: "Alerts somebody is working on", value: Number(row.alerts_acknowledged ?? 0) },
+    { name: "opsdeck_alert_oldest_unacknowledged_seconds", help: "Age of the oldest unacknowledged alert", value: Number(row.alert_oldest ?? 0) },
+    { name: "opsdeck_tasks_open", help: "Unfinished tasks", value: Number(row.tasks_open ?? 0) },
+    { name: "opsdeck_changes_in_progress", help: "Changes being implemented now", value: Number(row.changes_active ?? 0) },
     {
       name: "opsdeck_process_uptime_seconds",
       help: "Process uptime of this instance",
