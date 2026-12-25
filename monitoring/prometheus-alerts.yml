@@ -30,6 +30,24 @@ groups:
         annotations:
           summary: "A SEV1 incident has been open for more than 30 minutes"
 
+      - alert: OpsCraftSchedulerStuck
+        expr: opscraft_monitors_late > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "OpsCraft has stopped checking {{ $value }} monitors"
+          description: "Without the scheduler nothing is checked and no alert escalates. Look for errors in the log of the app container, then restart it."
+
+      - alert: OpsCraftNobodyOnCall
+        expr: opscraft_oncall_uncovered > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value }} on-call schedules have nobody on duty"
+          description: "Alerts go to the administrators until the gap is closed. Open On-call and add an override."
+
       - alert: OpsCraftRunbooksStale
         expr: opscraft_runbooks_stale > 5
         for: 1d

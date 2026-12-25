@@ -4,6 +4,8 @@ import { assets, services } from "@/db/schema";
 import { ASSET_KINDS, ASSET_STATUSES, ENVIRONMENTS } from "@/lib/ops/options";
 import { like, oneOf } from "@/lib/sql";
 
+/** The issues are worked out here and not in SQL, so a list is always read whole. */
+const MAX_ASSETS = 10_000;
 const PATCH_DAYS = 45;
 const SILENT_DAYS = 3;
 const SUPPORT_WARN_DAYS = 90;
@@ -59,7 +61,7 @@ export async function listAssets(filter: { q?: string; kind?: string; environmen
     const term = like(filter.q);
     filters.push(or(ilike(assets.name, term), ilike(assets.os, term), ilike(assets.location, term), ilike(assets.serial, term), sql`array_to_string(${assets.addresses}, ' ') ilike ${term}`, sql`array_to_string(${assets.tags}, ' ') ilike ${term}`));
   }
-  const rows = await db.select(listed).from(assets).leftJoin(services, eq(services.id, assets.serviceId)).where(and(...filters)).orderBy(asc(assets.name)).limit(1000);
+  const rows = await db.select(listed).from(assets).leftJoin(services, eq(services.id, assets.serviceId)).where(and(...filters)).orderBy(asc(assets.name)).limit(MAX_ASSETS);
   const issue = oneOf(filter.issue, ASSET_ISSUES);
   return rows.map((row) => ({ ...row, issues: assetIssues(row) })).filter((row) => !issue || row.issues.includes(issue));
 }

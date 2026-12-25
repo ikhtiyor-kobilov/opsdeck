@@ -14,10 +14,11 @@ export async function listSlos(filter: { serviceId?: number; id?: number } = {})
     .where(filter.id ? eq(slos.id, filter.id) : filter.serviceId ? eq(slos.serviceId, filter.serviceId) : undefined)
     .orderBy(asc(services.name), asc(slos.name));
   if (rows.length === 0) return [];
-  // All windows of all objectives in one pass over the primary key.
-  const windows = BURN_WINDOWS.map((minutes) => sql`, coalesce(sum(b.good) filter (where b.at > now() - make_interval(mins => ${minutes})), 0)::float as ${sql.raw(`good_${minutes}`)}, coalesce(sum(b.total) filter (where b.at > now() - make_interval(mins => ${minutes})), 0)::float as ${sql.raw(`total_${minutes}`)}`);
+  // All windows of all objectives in one pass over the primary key. Summed as float8, which
+  // is exact far beyond any request count and twice as fast as the numeric sum of a bigint.
+  const windows = BURN_WINDOWS.map((minutes) => sql`, coalesce(sum(b.good::float8) filter (where b.at > now() - make_interval(mins => ${minutes})), 0)::float as ${sql.raw(`good_${minutes}`)}, coalesce(sum(b.total::float8) filter (where b.at > now() - make_interval(mins => ${minutes})), 0)::float as ${sql.raw(`total_${minutes}`)}`);
   const result = await db.execute(sql`
-    select s.id, coalesce(sum(b.good), 0)::float as good, coalesce(sum(b.total), 0)::float as total,
+    select s.id, coalesce(sum(b.good::float8), 0)::float as good, coalesce(sum(b.total::float8), 0)::float as total,
       extract(epoch from now() - min(b.at))::float / 86400 as observed ${sql.join(windows, sql``)}
     from ${slos} s left join ${sloBuckets} b on b.slo_id = s.id and b.at > now() - make_interval(days => s.window_days)
     where s.id in (${sql.join(rows.map((row) => sql`${row.slo.id}`), sql`, `)}) group by s.id`);
@@ -34,7 +35,7 @@ export type SloRow = Awaited<ReturnType<typeof listSlos>>[number];
 /** Budget left at the end of each day of the window. */
 export async function sloBurnDown(slo: Pick<SloRow, "id" | "target" | "windowDays" | "observedDays">, timeZone: string) {
   const result = await db.execute<{ day: string; good: number; total: number }>(sql`
-    select to_char(d.day, 'YYYY-MM-DD') as day, coalesce(sum(b.good), 0)::float as good, coalesce(sum(b.total), 0)::float as total
+    select to_char(d.day, 'YYYY-MM-DD') as day, coalesce(sum(b.good::float8), 0)::float as good, coalesce(sum(b.total::float8), 0)::float as total
     from generate_series((now() at time zone ${timeZone})::date - ${slo.windowDays - 1}::int, (now() at time zone ${timeZone})::date, interval '1 day') d(day)
     left join ${sloBuckets} b on b.slo_id = ${slo.id} and b.at >= (d.day at time zone ${timeZone}) and b.at < ((d.day + interval '1 day') at time zone ${timeZone})
     group by d.day order by d.day`);

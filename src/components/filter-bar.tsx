@@ -33,6 +33,8 @@ export function FilterBar({ placeholder, filters = [], ignore = [], keep, search
   const push = (key: string, value: string) => {
     // The address at the moment of the change, not the one this was rendered with.
     const params = new URLSearchParams(window.location.search);
+    // Another filter is another list, so it starts at its first page.
+    params.delete("page");
     for (const name of ignore) params.delete(name);
     if (value) params.set(key, value);
     else params.delete(key);

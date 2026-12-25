@@ -20,7 +20,8 @@ const WEEK = 7 * 86_400_000;
 
 export default async function TasksPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; assignee?: string; open?: string; new?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("tasks")]);
-  const { open, new: _form, ...filter } = params;
+  const { open, q, kind, assignee } = params;
+  const filter = { q, kind, assignee };
   const openId = isId(Number(open)) ? Number(open) : null;
   const [listed, members] = await Promise.all([listTasks({ ...filter, doneSince: new Date(new Date().getTime() - WEEK) }), listMemberOptions()]);
   // A linked task opens even if the filters or its age keep it off the board.

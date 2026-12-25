@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useNewForm } from "@/components/hooks";
 import { Pencil, Plus } from "lucide-react";
 import { Field, IdSelect, Sheet, SheetForm, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
@@ -112,13 +113,13 @@ function ServiceForm({ service, dependsOn = [], services, schedules, onDone }: C
 export function NewService(choices: Choices) {
   const { t } = useI18n();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const form = useNewForm();
   return (
     <>
-      <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>
+      <button type="button" className="btn btn-primary" onClick={form.show}>
         <Plus size={16} /> {t("svcs.new")}
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} title={t("svcs.new")}>
+      <Sheet open={form.open} onClose={form.close} title={t("svcs.new")}>
         <ServiceForm {...choices} service={null} onDone={(slug) => router.push(`/services/${slug}`)} />
       </Sheet>
     </>

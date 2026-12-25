@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
 import { apiError, handleError, json, readBody } from "@/lib/api";
-import { reportBackup } from "@/lib/ops/backups";
+import { backupJobOf, reportBackup } from "@/lib/ops/backups";
 import { backupReportSchema } from "@/lib/ops/platform-validation";
 import { hitRateLimit } from "@/lib/rate-limit";
 
@@ -16,7 +15,9 @@ export async function POST(request: Request) {
   try {
     const token = request.headers.get("authorization")?.replace(/^bearer\s+/i, "").trim();
     if (!token || !/^odb_[0-9a-f]{40}$/.test(token)) return apiError("Backup token required", 401);
-    if (await hitRateLimit(`backup:${createHash("sha256").update(token).digest("hex").slice(0, 24)}`, 30, 60)) return apiError("Too many deliveries", 429);
+    const id = await backupJobOf(token);
+    if (id === null) return apiError("Unknown or paused backup job", 401);
+    if (await hitRateLimit(`backup:${id}`, 30, 60)) return apiError("Too many deliveries", 429);
     const input = await readBody(request, backupReportSchema, 20_000);
     const result = await reportBackup(token, { ok: input.status === "success", sizeBytes: input.sizeBytes ?? null, durationSeconds: input.durationSeconds ?? null, message: input.message ?? null });
     return result ? json(result, 202) : apiError("Unknown or paused backup job", 401);

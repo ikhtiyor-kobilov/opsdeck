@@ -73,6 +73,19 @@ Migrations run when the container starts, each file in its own transaction. If o
 does not start and the database stays at the last good step. There are no down migrations: to go back,
 restore the dump and start the old version.
 
+**From 2.1 to 3.0:**
+
+- Migration `0013` only adds tables and columns. Nothing is moved or deleted, and version 2.1 still
+  runs on the new schema.
+- New sections are on for everybody. Check *Control panel, Sections* after the upgrade.
+- Reminders are now a tab of Tasks. Notes, tables and files are tabs of Documents. Addresses and data
+  stay the same.
+- The state of a service is worked out from incidents, monitors and alerts. The state set by hand still
+  counts, but it can only make the result worse.
+- Webhooks no longer reach loopback (`127.0.0.0/8`), link-local and cloud metadata addresses. If a
+  receiver runs inside the same container, set `OUTBOUND_ALLOW_LOOPBACK=true`.
+- The on-call rotas of version 1 stay in the schema `retired`. They are not copied into the new section.
+
 **From 2.0 (OpsDeckBook) to 2.1 (OpsCraft):** the name changed everywhere, so the containers, the volume
 and the database get new names, and the data is carried over with a dump.
 
@@ -148,7 +161,10 @@ self-hosted Bot API server stands in between, set `TELEGRAM_API_BASE`.
 - [ ] Everybody who should get alerts has linked Telegram and received a test message.
 - [ ] Each alert source has delivered a test alert and somebody has acknowledged it.
 - [ ] An alert left alone has reached the second step of the escalation.
-- [ ] A backup has been restored on another machine.
+- [ ] Every production service has an owner, an on-call schedule and a monitor.
+- [ ] No on-call schedule has uncovered hours.
+- [ ] Every backup job has reported once, and its restore test is written down.
+- [ ] A backup of OpsCraft itself has been restored on another machine.
 
 ## Limits
 
@@ -158,6 +174,8 @@ self-hosted Bot API server stands in between, set `TELEGRAM_API_BASE`.
 | No email or phone calls | Alerts go through Telegram and the open console. Use a webhook for anything else |
 | Password reset | An administrator gives a temporary password |
 | Retention | The audit trail is kept 180 days, read notifications 90. Export the trail to CSV for longer |
+| Monitoring history | Single results 14 days, hourly sums 400 days |
+| Monitors | Checked from this one server. It sees what its network sees, not what your users see |
 | Audit texts | Stored in English, whatever the language of the interface |
 | Files | Up to 10 MB each, stored in Postgres: they are in the backup and make it bigger. Anybody signed in who has the link of a file can open it |
 | Tables | Up to 5,000 rows and 40 columns each |

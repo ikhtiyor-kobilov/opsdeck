@@ -1,24 +1,27 @@
 # OpsCraft
 
-A workspace for DevOps, SRE and system administrators: tasks, notes, runbooks, documentation and
-tables you fill in like Excel, with incidents, alerts and changes next to them. Self-hosted, one
-container plus Postgres, no telemetry. The interface is in Uzbek, English and Russian.
+An operations console for DevOps, SRE and system administrators: alerts, incidents and on-call,
+monitoring and SLOs, a service catalogue, deployments and changes, inventory and backups, with runbooks
+and documentation next to them. Self-hosted, one container plus Postgres, no telemetry. The interface is in Uzbek, English and Russian.
 
 ![Sign-in page under the aurora](docs/screenshots/login.webp)
 
 [Start it](#start-it) · [Telegram](#telegram) · [Sending alerts](#sending-alerts) ·
+[Connecting servers and pipelines](#connecting-servers-and-pipelines) ·
 [Production](./DEPLOYMENT.md) · [Licence](#licence)
 
 | | |
 | --- | --- |
 | ![Overview](docs/screenshots/overview.png) | ![The same in the light theme](docs/screenshots/overview-light.png) |
-| **Overview.** What needs somebody now, then your own work | **Light theme.** Or follow the system |
-| ![A runbook being carried out](docs/screenshots/runbook.png) | ![Tasks on a board](docs/screenshots/tasks.png) |
-| **Runbooks.** Steps become a checklist with a record | **Tasks.** Board, priorities, deadlines |
-| ![A table of servers](docs/screenshots/table.png) | ![A guide with a diagram](docs/screenshots/document.png) |
-| **Tables.** Filled in like Excel, opens `.xlsx` | **Documents.** Pictures, code, versions |
-| ![Notes with a pasted screenshot](docs/screenshots/notes.png) | ![Switching sections on and off](docs/screenshots/sections.png) |
-| **Notes.** Paste a screenshot, tick things off | **Control panel.** Sections on and off, per role |
+| **Overview.** What needs somebody now, worst first | **Light theme.** Or follow the system |
+| ![Services with state and readiness](docs/screenshots/services.png) | ![Dependency map](docs/screenshots/map.png) |
+| **Services.** State worked out, not typed in | **Dependency map.** Who breaks when this breaks |
+| ![On-call schedules](docs/screenshots/oncall.png) | ![An SLO with its error budget](docs/screenshots/slo.png) |
+| **On-call.** Rotations, overrides, uncovered hours | **SLO.** Error budget and burn rate |
+| ![Deployments and DORA figures](docs/screenshots/deployments.png) | ![Backup jobs](docs/screenshots/backups.png) |
+| **Deployments.** What runs where, DORA figures | **Backups.** RPO, 3-2-1, restore tests |
+| ![A runbook being carried out](docs/screenshots/runbook.png) | ![Switching sections on and off](docs/screenshots/sections.png) |
+| **Runbooks.** Steps become a checklist with a record | **Control panel.** Sections on and off, per role |
 
 <details>
 <summary>An incident, and the phone view</summary>
@@ -33,17 +36,19 @@ container plus Postgres, no telemetry. The interface is in Uzbek, English and Ru
 
 | Section | What it does |
 | --- | --- |
-| **Tasks** | A board with priorities, deadlines and an assignee. Follow-ups of an incident land here |
-| **Notes** | Write first, sort later. Paste a screenshot straight into the text, tick steps off, turn a note into a task. Private until you share it |
-| **Reminders** | Private, one-off or repeating, also through Telegram |
-| **Runbooks** | Markdown with versions and ready templates for DevOps, SRE and SysAdmin. Every `- [ ] step` becomes a checklist that records who did what and when |
-| **Documents** | Guides, instructions and references in folders, with a table of contents, pictures, versions and a print view |
-| **Tables** | Type, Tab, Enter, copy and paste to and from Excel, undo, pictures in cells, sums. Opens and saves `.xlsx` and `.csv` |
-| **Files** | Shared pictures and files with a link to put anywhere |
-| **Services** | What you run, its state and what depends on it. Optional public status page |
-| **Incidents** | SEV1 to SEV4, timeline, linked incidents, files, root cause and follow-ups |
-| **Alerts** | From Prometheus Alertmanager, Grafana, Zabbix or any script. Repeats are folded together and nobody's alert is forgotten: it escalates |
+| **Alerts** | From the console's own checks and from Prometheus Alertmanager, Grafana, Zabbix or any script. Repeats are folded together and an unanswered alert escalates |
+| **Incidents** | SEV1 to SEV4, timeline, who is on duty, what else is affected, which deployments went out shortly before, follow-ups. **Postmortems** are written on the incident and can be published only with a root cause |
+| **On-call** | Schedules in layers, any time zone, overrides, hours nobody covers, load per person. An alert goes to whoever is on duty for that service |
+| **Services** | Catalogue with owner, tier, links and dependencies. State is worked out from incidents, monitors and alerts, and the probable cause upstream is named. A nine-point readiness score shows what is missing. Optional public status page |
+| **Monitoring** | HTTP, TCP, TLS certificate, DNS, and heartbeats for cron jobs. 90 days of uptime |
+| **SLO** | Counted from a monitor or from your own request counts. Multi-window burn-rate alerts |
 | **Changes** | Plan, rollback, risk, approval by a second person, a calendar |
+| **Deployments** | Reported by the pipeline. What version runs where, and the five DORA figures |
+| **Tasks** | A board with priorities, deadlines and an assignee. Personal **reminders** are a tab of it |
+| **Inventory** | Servers, databases, network devices, licences: end of support, patches, duplicate addresses. Machines can report themselves |
+| **Backups** | Did it run, is it inside the RPO, is there an off-site and an immutable copy, and when was it last restored |
+| **Runbooks** | Markdown with versions and templates. Every `- [ ] step` becomes a checklist that records who did what and when |
+| **Documents** | Guides in folders, with versions and a print view. **Notes**, **tables** filled in like Excel and **files** are tabs of it |
 | **Reports** | Time to acknowledge and resolve, noisiest alerts, downtime per service, CSV export |
 
 **Any section can be switched off**, for everybody or for single roles, under *Control panel,
@@ -127,6 +132,39 @@ closes it. Alertmanager, Grafana and Zabbix are understood in their own formats.
 Without an escalation policy an alert goes to everybody who can take it at once, and to the
 administrators again after 15 minutes. Policies are set in the same place.
 
+Without any further setting, a monitor that fails, a certificate near its end, a burning
+error budget and a late backup open an alert. A service with an on-call schedule pages the
+person on duty twice and then everybody. The alert closes when its cause is gone.
+
+## Connecting servers and pipelines
+
+Each page shows the command with your address in it. In short:
+
+```bash
+# Heartbeat: the last line of a cron job. Silence opens an alert.
+curl -fsS -m 10 --retry 3 https://ops.example.com/api/ping/odh_…
+
+# Backup result, with the token of that job
+curl -fsS https://ops.example.com/api/ingest/backup -H "authorization: Bearer odb_…" \
+  -H "content-type: application/json" -d '{"status":"success","sizeBytes":73400320,"durationSeconds":41}'
+
+# Deployment. The same externalId again updates the row, so report the start and the end.
+curl -fsS https://ops.example.com/api/deployments -H "authorization: Bearer $OPSCRAFT_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"service":"payments-api","version":"v2.4.1","status":"succeeded","externalId":"ci-8812"}'
+```
+
+| Endpoint | Token | Purpose |
+| --- | --- | --- |
+| `GET` or `POST /api/ping/<token>` | In the address | A job ran. `?status=fail` reports a failure at once |
+| `POST /api/ingest/backup` | Of the backup job | Result of one backup |
+| `POST /api/deployments` | API token | Start or end of a deployment |
+| `POST /api/assets/report` | API token | Facts about a machine, from cron or Ansible |
+| `POST /api/slos/<id>/events` | API token | `{"good": 9987, "total": 10000}` |
+
+An API token has the rights of its owner, so give pipelines an account of their own with the role
+*Engineer*. The endpoint for SLO events needs *Lead engineer*.
+
 ## Scripting the rest
 
 Each person can create API tokens under *My settings, Security*. A token has its owner's permissions,
@@ -138,7 +176,7 @@ curl -H "authorization: Bearer odk_…" https://ops.example.com/api/tasks
 
 Every section is backed by a JSON endpoint of the same name under `/api`: `tasks`, `notes`,
 `reminders`, `runbooks`, `documents`, `sheets`, `files`, `services`, `incidents`, `alerts`, `changes`,
-and `search`. `GET` lists, `POST` creates, `PATCH` and `DELETE` work on `/api/<name>/<id>`. Rows of a
+`oncall`, `monitors`, `slos`, `deployments`, `assets`, `backups` and `search`. `GET` lists, `POST` creates, `PATCH` and `DELETE` work on `/api/<name>/<id>`. Rows of a
 table are under `/api/sheets/<id>/rows`. Errors are `{ "error": "…" }` with a matching status code.
 Approving a change also needs `seen`, the `updatedAt` of the version you read. Also:
 
@@ -163,6 +201,8 @@ All of them are listed with comments in [.env.example](./.env.example). The ones
 | `TRUST_PROXY` | `false` | Set to `true` behind one reverse proxy, otherwise all visitors share one login limit |
 | `OPSCRAFT_INSECURE_COOKIES` | `false` | `true` only for plain HTTP inside a trusted network |
 | `STATUS_PAGE_PUBLIC` | `true` | `false` removes the public `/status` page |
+| `OUTBOUND_BLOCKED_NETWORKS` | empty | Networks monitors and webhooks must not reach, `10.20.0.0/16,192.168.7.0/24` |
+| `OUTBOUND_ALLOW_LOOPBACK` | `false` | `true` lets them reach the console's own loopback |
 
 ## How it is built
 
@@ -175,7 +215,7 @@ backup holds everything.
 src/app/(app)/      one folder per page
 src/app/api/        route handlers
 src/components/     interface
-src/lib/ops/        alerts, escalation, changes, runbooks, services
+src/lib/ops/        alerts, on-call, monitors, SLOs, deployments, inventory, backups, services
 src/lib/knowledge/  notes, documents, tables, files
 src/lib/sections.ts the sections that can be switched on and off
 src/lib/dictionary/ texts in three languages
@@ -198,9 +238,9 @@ text is no longer used.
 ### Look
 
 Neutral graphite and one accent taken from the green of northern light. The mark is a falcon whose three
-feathers are the steps of a runbook. Unbounded for page titles, Onest for text, JetBrains Mono for
-figures and code; all three carry Cyrillic. Colour is reserved for state. The light itself is a WebGL scene of about a thousand thin lines on the sign-in
-page and above the overview; three.js is loaded after the page and only there. It draws a single frame
+feathers are the steps of a runbook. IBM Plex Sans for text, IBM Plex Mono for figures and code; both
+carry Cyrillic. Colour is reserved for state. The light itself is a WebGL scene of folded curtains on
+the sign-in page and above the overview; three.js is loaded after the page and only there. It draws a single frame
 under `prefers-reduced-motion`, lowers its resolution or stops on slow machines, and can be calmed or
 switched off for the workspace or for one person. Dark is the default; light and "like the system" are
 in *My settings*.

@@ -204,7 +204,12 @@ export function Sheet({ open, onClose, title, wide, children }: { open: boolean;
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // The browser starts at the close button. With a keyboard the first field is the better place;
+      // on a touch screen that would only throw the keyboard over half of the form.
+      if (!dialog.contains(document.activeElement?.closest("form") ?? null) && matchMedia("(pointer: fine)").matches) dialog.querySelector<HTMLElement>("form input:not([type=hidden]), form select, form textarea")?.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (

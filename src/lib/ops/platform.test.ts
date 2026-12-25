@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { assetIssues } from "./assets";
 import { backupChecks, backupHealth, suspiciousSize } from "./backup-rules";
 import { computeDora, median, type DeploymentFact } from "./dora";
@@ -62,6 +62,22 @@ describe("monitor rules", () => {
 });
 
 describe("outbound guard", () => {
+  it("refuses a setting it cannot read instead of leaving the network open", async () => {
+    for (const wrong of ["10.0.0.0/33", "10.0.0.0/x", "internal", "10.0.0.0/8,nope"]) {
+      vi.resetModules();
+      vi.stubEnv("OUTBOUND_BLOCKED_NETWORKS", wrong);
+      const guard = await import("./net-guard");
+      expect(() => guard.loadBlockedNetworks(), wrong).toThrow("is not a network");
+    }
+    vi.resetModules();
+    vi.stubEnv("OUTBOUND_BLOCKED_NETWORKS", "10.20.0.0/16, 2001:db8::/32,192.168.7.1");
+    const guard = await import("./net-guard");
+    expect(["10.20.3.4", "2001:db8::5", "192.168.7.1"].every(guard.isBlockedAddress)).toBe(true);
+    expect(guard.isBlockedAddress("10.21.0.1")).toBe(false);
+    vi.unstubAllEnvs();
+  });
+
+
   it("closes the metadata service and loopback in every spelling", () => {
     const closed = ["169.254.169.254", "::ffff:169.254.169.254", "::ffff:a9fe:a9fe", "0:0:0:0:0:ffff:a9fe:a9fe", "0:0:0:0:0:FFFF:169.254.169.254", "64:ff9b::a9fe:a9fe", "[fe80::1%eth0]", "127.0.0.1", "127.9.9.9", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "0.0.0.0", "::", "100.100.100.200", "fd00:ec2::254"];
     expect(closed.filter((address) => !isBlockedAddress(address))).toEqual([]);

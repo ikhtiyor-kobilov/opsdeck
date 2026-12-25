@@ -47,6 +47,8 @@ services:
       CRON_TOKEN: ${CRON_TOKEN:-}
       DB_POOL_MAX: ${DB_POOL_MAX:-10}
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      OUTBOUND_BLOCKED_NETWORKS: ${OUTBOUND_BLOCKED_NETWORKS:-}
+      OUTBOUND_ALLOW_LOOPBACK: ${OUTBOUND_ALLOW_LOOPBACK:-false}
       TELEGRAM_API_BASE: ${TELEGRAM_API_BASE:-https://api.telegram.org}
     ports:
       - "${APP_PORT:-3000}:3000"

@@ -38,7 +38,10 @@ function buildList(): BlockList {
   for (const entry of (process.env.OUTBOUND_BLOCKED_NETWORKS ?? "").split(",").map((part) => part.trim()).filter(Boolean)) {
     const [address = "", prefix] = entry.split("/");
     const version = isIP(address);
-    if (version) add(address, prefix ? Number(prefix) : version === 6 ? 128 : 32);
+    const bits = prefix === undefined ? (version === 6 ? 128 : 32) : Number(prefix);
+    // A typing error must not leave a network open that somebody believes is closed.
+    if (!version || !Number.isInteger(bits) || bits < 0 || bits > (version === 6 ? 128 : 32)) throw new Error(`OUTBOUND_BLOCKED_NETWORKS: "${entry}" is not a network`);
+    add(address, bits);
   }
   return list;
 }
@@ -56,6 +59,9 @@ function embeddedV4(address: string): string | null {
 
 /** "0:0:0:0:0:ffff:a9fe:a9fe" and "::ffff:169.254.169.254" are one address. The URL parser knows the short form. */
 const shortForm = (address: string) => (isIP(address) === 6 ? new URL(`http://[${address}]`).hostname.slice(1, -1) : address);
+
+/** Called at start-up, where a wrong setting is seen, and not at the first check. */
+export const loadBlockedNetworks = () => void (blocked ??= buildList());
 
 export function isBlockedAddress(address: string): boolean {
   blocked ??= buildList();

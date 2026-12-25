@@ -8,6 +8,7 @@ import { ServiceState } from "@/components/service-state";
 import { Time } from "@/components/time";
 import { Chip, Panel, PanelHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n";
+import { memo } from "@/lib/memo";
 import { loadCatalogue } from "@/lib/ops/catalogue";
 import { uptimeByDay } from "@/lib/ops/monitors";
 import { formatPercent } from "@/lib/ops/monitor-rules";
@@ -27,11 +28,14 @@ export async function generateMetadata(): Promise<Metadata> {
 const DAYS = 90;
 const WEEK_MS = 7 * 86_400_000;
 
+/** Open to the whole internet, and busiest when things are broken: the database is asked at most once in 15 seconds. */
+const readStatus = memo(15_000, () => Promise.all([loadCatalogue(), listIncidents({}), uptimeByDay(DAYS, defaultTimeZone(), "service")]));
+
 /** For people without an account: which services work, and what is being done about the rest. */
 export default async function StatusPage() {
   if (!(await getSettings()).statusPagePublic) notFound();
   const zone = defaultTimeZone();
-  const [{ t, locale }, { services }, incidents, uptime] = await Promise.all([getI18n(), loadCatalogue(), listIncidents({}), uptimeByDay(DAYS, zone, "service")]);
+  const [{ t, locale }, [{ services }, incidents, uptime]] = await Promise.all([getI18n(), readStatus()]);
   const open = incidents.filter((incident) => incident.status !== "resolved");
   const since = new Date().getTime() - WEEK_MS;
   const recent = incidents.filter((incident) => incident.resolvedAt && incident.resolvedAt.getTime() > since);

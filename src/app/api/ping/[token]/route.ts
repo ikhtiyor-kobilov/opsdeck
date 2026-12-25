@@ -1,5 +1,5 @@
 import { apiError, handleError, readText } from "@/lib/api";
-import { hashHeartbeat, receiveHeartbeat } from "@/lib/ops/monitors";
+import { heartbeatOf, receiveHeartbeat } from "@/lib/ops/monitors";
 import { hitRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,9 @@ async function handle(request: Request, { params }: { params: Promise<{ token: s
   try {
     const { token } = await params;
     if (!/^odh_[0-9a-f]{40}$/.test(token)) return apiError("Unknown heartbeat", 404);
-    if (await hitRateLimit(`ping:${hashHeartbeat(token).slice(0, 24)}`, 30, 60)) return apiError("Too many deliveries", 429);
+    const id = await heartbeatOf(token);
+    if (id === null) return apiError("Unknown heartbeat", 404);
+    if (await hitRateLimit(`ping:${id}`, 30, 60)) return apiError("Too many deliveries", 429);
     const failed = new URL(request.url).searchParams.get("status") === "fail";
     const note = request.method === "POST" ? (await readText(request, 10_000)).trim().slice(0, 200) : "";
     if (!(await receiveHeartbeat(token, !failed, note || (failed ? "The script reported a failure" : null)))) return apiError("Unknown heartbeat", 404);

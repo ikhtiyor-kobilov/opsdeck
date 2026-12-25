@@ -16,6 +16,7 @@ import {
   tasks,
   users,
 } from "@/db/schema";
+import { memo } from "@/lib/memo";
 import { onCallNow } from "@/lib/ops/oncall-store";
 import type { SectionKey } from "@/lib/sections";
 import { conflictsWith } from "@/lib/ops/changes";
@@ -300,17 +301,11 @@ export async function getSetup() {
  * query and only re-render when the stamp moves. A section that is switched
  * off for this person counts as empty.
  */
-const DUTY_TTL_MS = 30_000;
-let duty: { at: number; rows: Promise<{ schedule: string; person: string | null }[]> } | null = null;
-
-/** The same for everybody and asked for by every open tab, so one answer serves all for half a minute. */
-function whoIsOnCall() {
-  if (duty && Date.now() - duty.at < DUTY_TTL_MS) return duty.rows;
-  const rows = Promise.all([onCallNow(), listMemberOptions()]).then(([schedules, members]) => schedules.map(({ schedule, current }) => ({ schedule: schedule.name, person: members.find((member) => member.id === current?.userId)?.name ?? null })));
-  duty = { at: Date.now(), rows };
-  rows.catch(() => (duty = null));
-  return rows;
-}
+/** The same for everybody and asked for by every open tab, so one answer serves all for a while. */
+const whoIsOnCall = memo(15_000, async () => {
+  const [schedules, members] = await Promise.all([onCallNow(), listMemberOptions()]);
+  return schedules.map(({ schedule, current }) => ({ schedule: schedule.name, person: members.find((member) => member.id === current?.userId)?.name ?? null }));
+});
 
 export async function getPulse(userId: number, open: ReadonlySet<SectionKey>) {
   const result = await db.execute(sql`

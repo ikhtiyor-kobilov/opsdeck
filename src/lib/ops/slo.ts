@@ -90,7 +90,7 @@ export function sloStatus(slo: { target: number; windowDays: number }, overall: 
 }
 
 /** Downtime the target allows over the window, in seconds. */
-export const allowedDowntime = (target: number, windowDays: number) => budgetOf(target) * windowDays * 86_400;
+export const allowedDowntime = (target: number, windowDays: number) => Math.round(budgetOf(target) * windowDays * 86_400);
 
 /** What is left of the budget after each day, for the burn-down line. Days without events keep the level. */
 export function burnDown(days: Count[], target: number, windowDays = days.length, observedDays = windowDays): number[] {

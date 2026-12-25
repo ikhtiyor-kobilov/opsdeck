@@ -15,6 +15,12 @@ export function newBackupToken() {
   return { token, hash: hash(token) };
 }
 
+/** Looked up before anything is written, so a guessed token leaves no trace in the database. */
+export async function backupJobOf(token: string): Promise<number | null> {
+  const [job] = await db.select({ id: backupJobs.id }).from(backupJobs).where(and(eq(backupJobs.tokenHash, hash(token)), eq(backupJobs.active, true))).limit(1);
+  return job?.id ?? null;
+}
+
 export type BackupReport = { ok: boolean; sizeBytes: number | null; durationSeconds: number | null; message: string | null };
 
 /** What a backup script says about its run. Null when no job has this token. */

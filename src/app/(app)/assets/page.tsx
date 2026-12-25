@@ -13,12 +13,15 @@ import { getI18n } from "@/lib/i18n";
 import { ASSET_ISSUES, duplicateAddresses, listAssets } from "@/lib/ops/assets";
 import { ASSET_KINDS, ASSET_STATUSES, ENVIRONMENTS } from "@/lib/ops/options";
 import { listServiceOptions } from "@/lib/queries";
+import { Pager, pageOf } from "@/components/pager";
 import { hasPermission } from "@/lib/rbac";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
   return { title: t("nav.assets") };
 }
+
+const PER_PAGE = 100;
 
 const REPORT = (url: string) => `#!/bin/sh
 # /etc/cron.daily/opscraft-report, Debian and Ubuntu
@@ -40,8 +43,10 @@ curl -fsS -m 20 ${url}/api/assets/report \\
 export default async function AssetsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const [{ t }, user, params] = await Promise.all([getI18n(), requireSection("assets"), searchParams]);
   const canWrite = hasPermission(user.role, "asset:write");
-  const [rows, all, duplicates, services] = await Promise.all([listAssets(params), listAssets(), duplicateAddresses(), canWrite ? listServiceOptions() : []]);
+  const [found, all, duplicates, services] = await Promise.all([listAssets(params), listAssets(), duplicateAddresses(), canWrite ? listServiceOptions() : []]);
   const having = (issue: (typeof ASSET_ISSUES)[number]) => all.filter((asset) => asset.issues.includes(issue)).length;
+  const page = pageOf(params.page);
+  const rows = found.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   const query = new URLSearchParams(Object.entries(params).filter(([, value]) => value) as [string, string][]);
   const option = (value: string, label: string) => ({ value, label });
 
@@ -125,6 +130,7 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           </table>
         )}
       </Panel>
+      <Pager path="/assets" params={params} page={page} hasNext={found.length > page * PER_PAGE} t={t} />
       {canWrite ? (
         <Panel as="section" className="p-4">
           <details>

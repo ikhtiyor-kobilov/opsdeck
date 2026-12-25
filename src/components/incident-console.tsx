@@ -21,7 +21,7 @@ export function StatusStepper({ incidentId, current }: { incidentId: number; cur
   const reached = INCIDENT_STATUS_ORDER.indexOf(current);
   return (
     <div>
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1 max-sm:[&>button]:basis-36">
         {INCIDENT_STATUS_ORDER.map((status, index) => (
           <button
             key={status}

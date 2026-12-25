@@ -5,6 +5,8 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  const { loadBlockedNetworks } = await import("@/lib/ops/net-guard");
+  loadBlockedNetworks();
   const { ensureBootstrap } = await import("@/lib/bootstrap");
   await ensureBootstrap();
 }

@@ -80,10 +80,8 @@ function useNavigation(): { title: string; items: NavItem[] }[] {
   return [
     { title: "", items: [{ href: "/", label: t("nav.deck"), icon: <LayoutDashboard size={ICON} /> }] },
     ...groups.filter((group) => group.items.length > 0),
-    {
-      title: t("nav.system"),
-      items: [...(can.admin ? [{ href: "/admin", label: t("nav.admin"), icon: <SlidersHorizontal size={ICON} /> }] : []), { href: "/settings", label: t("nav.settings"), icon: <Settings2 size={ICON} /> }],
-    },
+    // A person's own settings are in the menu behind their initials.
+    ...(can.admin ? [{ title: t("nav.system"), items: [{ href: "/admin", label: t("nav.admin"), icon: <SlidersHorizontal size={ICON} /> }] }] : []),
   ];
 }
 

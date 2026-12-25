@@ -35,7 +35,7 @@ const rows = () =>
     .leftJoin(changes, eq(changes.id, deployments.changeId))
     .leftJoin(incidents, eq(incidents.id, deployments.incidentId));
 
-export async function listDeployments(filter: { environment?: string; service?: string; serviceId?: number; incidentId?: number; limit?: number } = {}) {
+export async function listDeployments(filter: { environment?: string; service?: string; serviceId?: number; incidentId?: number; limit?: number; offset?: number } = {}) {
   const environment = oneOf(filter.environment, ENVIRONMENTS);
   return rows()
     .where(
@@ -47,7 +47,8 @@ export async function listDeployments(filter: { environment?: string; service?: 
       ),
     )
     .orderBy(desc(deployments.startedAt), desc(deployments.id))
-    .limit(filter.limit ?? 100);
+    .limit(filter.limit ?? 100)
+    .offset(filter.offset ?? 0);
 }
 export type DeploymentRow = Awaited<ReturnType<typeof listDeployments>>[number];
 

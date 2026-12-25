@@ -110,6 +110,12 @@ export async function runDueMonitors() {
   }
 }
 
+/** Looked up before anything is written, so a guessed token leaves no trace in the database. */
+export async function heartbeatOf(token: string): Promise<number | null> {
+  const [row] = await db.select({ id: monitors.id }).from(monitors).where(and(eq(monitors.heartbeatHash, hashHeartbeat(token)), eq(monitors.active, true))).limit(1);
+  return row?.id ?? null;
+}
+
 /** A script says that it ran. False when no heartbeat has this address. */
 export async function receiveHeartbeat(token: string, ok: boolean, detail: string | null): Promise<boolean> {
   const [monitor] = await db

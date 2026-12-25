@@ -41,7 +41,7 @@ function SloForm({ slo, services, monitors, onDone }: SloChoices & { slo: Stored
           <input type="number" min={1} max={60_000} className="input" value={form.latencyMs ?? ""} onChange={(event) => set({ latencyMs: event.target.value ? Number(event.target.value) : null })} />
         </Field>
       )}
-      {recount ? <p className="notice">{t("slo.recount")}</p> : null}
+      {recount ? <p className="notice">{t(opened.monitorId === null ? "slo.recountApi" : "slo.recount")}</p> : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t("slo.target")}>
           <input type="number" required min={50} max={99.999} step="any" className="input" value={form.target} onChange={(event) => set({ target: Number(event.target.value) })} />

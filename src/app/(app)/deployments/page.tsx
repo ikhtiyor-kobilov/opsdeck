@@ -15,6 +15,7 @@ import { getI18n } from "@/lib/i18n";
 import { deliveryReport, deploymentsByDay, listDeployments, runningVersions } from "@/lib/ops/deployments";
 import { ENVIRONMENTS } from "@/lib/ops/options";
 import { listServiceOptions } from "@/lib/queries";
+import { Pager, pageOf } from "@/components/pager";
 import { hasPermission } from "@/lib/rbac";
 import { startOfLocalDay } from "@/lib/time";
 
@@ -24,12 +25,15 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const DAYS = 30;
+const PER_PAGE = 50;
 
-export default async function DeploymentsPage({ searchParams }: { searchParams: Promise<{ environment?: string; service?: string }> }) {
+export default async function DeploymentsPage({ searchParams }: { searchParams: Promise<{ environment?: string; service?: string; page?: string }> }) {
   const [{ t }, user, params] = await Promise.all([getI18n(), requireSection("deployments"), searchParams]);
   const service = params.service && params.service !== "all" ? params.service : undefined;
   const from = startOfLocalDay(new Date(), user.timezone, 1 - DAYS);
-  const [rows, dora, perDay, versions, services] = await Promise.all([listDeployments({ environment: params.environment, service }), deliveryReport(from, DAYS, { service }), deploymentsByDay(from, user.timezone, { service }), runningVersions(), listServiceOptions()]);
+  const page = pageOf(params.page);
+  const [found, dora, perDay, versions, services] = await Promise.all([listDeployments({ environment: params.environment, service, limit: PER_PAGE + 1, offset: (page - 1) * PER_PAGE }), deliveryReport(from, DAYS, { service }), deploymentsByDay(from, user.timezone, { service }), runningVersions(), listServiceOptions()]);
+  const rows = found.slice(0, PER_PAGE);
   const editable = hasPermission(user.role, "deployment:write");
   const byService = [...Map.groupBy(versions, (row) => row.serviceId).values()];
   const snippet = `curl -fsS ${baseUrl()}/api/deployments \\
@@ -116,6 +120,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
       <Panel as="section" className="overflow-x-auto">
         {rows.length === 0 ? <EmptyState title={t("dep.none")} description={t("dep.noneHint")} /> : <DeploymentTable rows={rows} t={t} editable={editable} />}
       </Panel>
+      <Pager path="/deployments" params={params} page={page} hasNext={found.length > PER_PAGE} t={t} />
       {editable ? (
         <Panel as="section" className="p-4">
           <details>
