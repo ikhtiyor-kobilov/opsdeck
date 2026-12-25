@@ -6,9 +6,7 @@
  *   SMOKE_BASE_URL=… SMOKE_EMAIL=… SMOKE_PASSWORD=… node scripts/smoke.mjs
  *
  * The account must be an administrator without two-step sign-in. The default
- * run removes what it creates, except records that are kept on purpose: one
- * resolved alert, one resolved SEV4 incident and one cancelled change. Engineers
- * are told about them like about any other.
+ * run removes what it creates.
  *
  * --full also walks through what cannot be undone: new accounts and their
  * permissions. Use it on a throwaway database only.
@@ -82,12 +80,13 @@ function client(bearer) {
 }
 
 const PAGES = [
-  "/", "/runbooks", "/runbooks?track=sre", "/runbooks/new", "/runbooks/new?template=k8s-crashloop", "/services",
-  "/incidents", "/incidents/new", "/alerts", "/changes", "/tasks", "/reminders", "/reports",
+  "/", "/tasks", "/reminders", "/runbooks", "/runbooks?track=sre", "/runbooks/new", "/runbooks/new?template=k8s-crashloop",
   "/notes", "/documents", "/documents/new", "/sheets", "/files",
   "/settings", "/settings?tab=appearance", "/settings?tab=menu", "/settings?tab=notifications", "/settings?tab=security",
-  "/admin", "/admin/sections", "/admin/content", "/admin/content?kind=files", "/admin/team", "/admin/integrations", "/admin/workspace", "/admin/activity", "/status",
+  "/admin", "/admin/sections", "/admin/content", "/admin/content?kind=files", "/admin/team", "/admin/integrations", "/admin/integrations?tab=webhooks", "/admin/workspace", "/admin/activity",
 ];
+/** Sections that left the product in version 4. */
+const GONE = ["/alerts", "/incidents", "/services", "/monitors", "/slos", "/oncall", "/changes", "/deployments", "/assets", "/backups", "/reports", "/status"];
 /** Where the pages of earlier versions went. */
 const MOVED = { "/team": "/admin/team", "/activity": "/admin/activity", "/integrations": "/admin/integrations", "/profile": "/settings" };
 
@@ -96,8 +95,8 @@ async function access(admin) {
   check("health endpoint answers", health.status === 200 && health.json?.ok === true, health.text);
 
   const guest = client();
-  check("API refuses strangers", (await guest.get("/api/incidents")).status === 401);
-  const page = await guest.get("/alerts");
+  check("API refuses strangers", (await guest.get("/api/tasks")).status === 401);
+  const page = await guest.get("/tasks");
   check("pages send strangers to sign-in", page.status === 307 && page.location?.includes("/login"), page.status);
   check("a wrong password is refused", (await guest.post("/api/auth/login", { email, password: `${password}x` })).status === 401);
 
@@ -116,6 +115,8 @@ async function access(admin) {
 async function pages(admin) {
   const results = await Promise.all(PAGES.map(async (path) => [path, await admin.get(path)]));
   for (const [path, page] of results) check(`page ${path}`, page.status === 200 && !page.text.includes("NEXT_HTTP_ERROR_FALLBACK"), page.status);
+  const gone = await Promise.all(GONE.flatMap((path) => [admin.get(path), admin.get(`/api${path}`)]));
+  check("retired sections answer nothing", gone.every((page) => page.status === 404), gone.map((page) => page.status));
   for (const [from, to] of Object.entries(MOVED)) {
     const answer = await admin.get(from);
     check(`${from} leads to ${to}`, answer.status === 307 && answer.location?.endsWith(to), answer.location ?? answer.status);
@@ -179,58 +180,7 @@ async function preferencesFlow(admin) {
   await admin.patch("/api/profile", { preferences: { density: before.density ?? "comfortable" } });
 }
 
-async function alertFlow(admin, serviceId) {
-  const source = await admin.post("/api/alert-integrations", { name: `Smoke ${stamp}`, kind: "generic", serviceId });
-  const token = source.json?.token;
-  const sourceId = source.json?.integration?.id;
-  if (!check("alert source is created with a one-time token", source.status === 201 && token?.startsWith("oda_"), source.json)) return;
-
-  const sender = client(token);
-  const fire = () => sender.post("/api/ingest", { title: `Smoke alert ${stamp}`, severity: "info", key: `smoke-${stamp}` });
-  const first = await fire();
-  const repeat = await fire();
-  check("monitoring delivers an alert", first.status === 202, first.json);
-  const list = (await admin.get("/api/alerts")).json?.alerts ?? [];
-  const mine = list.filter((alert) => alert.title === `Smoke alert ${stamp}`);
-  check("a repeated alert is counted, not duplicated", repeat.status === 202 && mine.length === 1 && mine[0].occurrences === 2, mine);
-  if (mine[0]) {
-    const counted = (await admin.get("/api/services")).json?.services ?? [];
-    const others = counted.filter((service) => service.id !== serviceId);
-    check("each service counts its own alerts", counted.find((service) => service.id === serviceId)?.liveAlerts === 1 && others.every((service) => service.liveAlerts === list.filter((alert) => alert.serviceId === service.id).length), counted);
-    const acked = await admin.patch(`/api/alerts/${mine[0].id}`, { action: "ack" });
-    check("alert is acknowledged", acked.status === 200, acked.json);
-    check("nobody can take it twice", (await admin.patch(`/api/alerts/${mine[0].id}`, { action: "ack" })).status === 409);
-    const cleared = await sender.post("/api/ingest", { title: `Smoke alert ${stamp}`, key: `smoke-${stamp}`, status: "resolved" });
-    const after = (await admin.get("/api/alerts?state=resolved")).json?.alerts?.find((alert) => alert.id === mine[0].id);
-    check("monitoring resolves it", cleared.status === 202 && after?.status === "resolved", after ?? cleared.json);
-  }
-  check("alert source is removed", (await admin.remove(`/api/alert-integrations/${sourceId}`)).status === 200);
-  check("its token stops working", (await fire()).status === 401);
-}
-
-async function incidentFlow(admin, serviceId) {
-  const declared = await admin.post("/api/incidents", { title: `Smoke incident ${stamp}`, severity: "sev4", serviceId });
-  const id = declared.json?.incident?.id;
-  if (!check("incident is declared", declared.status === 201 && id, declared.json)) return;
-  const moved = await admin.patch(`/api/incidents/${id}`, { status: "investigating" });
-  check("incident status changes", moved.json?.incident?.status === "investigating", moved.json);
-  await Promise.all([admin.patch(`/api/incidents/${id}`, { status: "identified" }), admin.patch(`/api/incidents/${id}`, { impact: "smoke impact" }), admin.patch(`/api/incidents/${id}`, { rootCause: "smoke cause" })]);
-  const merged = (await admin.get(`/api/incidents/${id}`)).json?.incident;
-  check("edits of different fields at one time all stay", merged?.status === "identified" && merged?.impact === "smoke impact" && merged?.rootCause === "smoke cause", merged);
-  check("update is posted", (await admin.post(`/api/incidents/${id}/updates`, { body: "Smoke timeline entry" })).status === 201);
-  const followUp = await admin.post("/api/tasks", { title: `Smoke follow-up ${stamp}`, kind: "followup", incidentId: id });
-  check("follow-up task is created", followUp.status === 201, followUp.json);
-  const closed = await admin.patch(`/api/incidents/${id}`, { status: "resolved", rootCause: "smoke", resolution: "smoke" });
-  check("resolving stamps the time", closed.json?.incident?.resolvedAt, closed.json);
-  check("incident page renders", (await admin.get(`/incidents/${id}`)).status === 200);
-  if (followUp.json?.task) {
-    const done = await admin.patch(`/api/tasks/${followUp.json.task.id}`, { status: "done" });
-    check("task is finished", done.json?.task?.status === "done", done.json);
-    await admin.remove(`/api/tasks/${followUp.json.task.id}`);
-  }
-}
-
-async function runbookFlow(admin, serviceId) {
+async function runbookFlow(admin) {
   const created = await admin.post("/api/runbooks", {
     title: `Smoke runbook ${stamp}`,
     body: "## Steps\n- [ ] verify one\n- [ ] verify two",
@@ -238,7 +188,6 @@ async function runbookFlow(admin, serviceId) {
     track: "sre",
     tags: ["smoke"],
     status: "published",
-    serviceId,
   });
   const runbook = created.json?.runbook;
   if (!check("runbook is published", created.status === 201 && runbook?.id, created.json)) return;
@@ -260,30 +209,16 @@ async function runbookFlow(admin, serviceId) {
   check("runbook is removed", (await admin.remove(`/api/runbooks/${runbook.id}`)).status === 200);
 }
 
-async function planningFlow(admin, serviceId) {
-  const change = await admin.post("/api/changes", {
-    title: `Smoke change ${stamp}`,
-    kind: "normal",
-    risk: "low",
-    serviceIds: [serviceId],
-    plannedStart: inMinutes(60),
-    plannedEnd: inMinutes(120),
-    implementationPlan: "- step",
-    rollbackPlan: "- undo",
-  });
-  const id = change.json?.change?.id;
-  if (check("change is drafted", change.status === 201 && id, change.json)) {
-    check("an unknown field is refused, not ignored", (await admin.patch(`/api/changes/${id}`, { action: "submit" })).status === 422);
-    const submitted = await admin.post(`/api/changes/${id}`, { action: "submit" });
-    check("change goes to approval", submitted.json?.change?.status === "pending_approval", submitted.json);
-    // Four eyes, unless the workspace has a single person who may approve at all.
-    const roles = (await admin.get("/api/roles")).json?.roles ?? [];
-    const approving = new Set(roles.filter((role) => role.permissions.some((permission) => permission.key === "change:approve" && permission.granted)).map((role) => role.key));
-    const approvers = ((await admin.get("/api/team")).json?.team ?? []).filter((member) => member.active && approving.has(member.role)).length;
-    const seen = submitted.json?.change?.updatedAt;
-    const own = await admin.post(`/api/changes/${id}`, { action: "approve", seen });
-    check(approvers > 1 ? "nobody approves their own change" : "the only approver may approve their own change", own.status === (approvers > 1 ? 403 : 200), { approvers, answer: own.json ?? own.status });
-    check("change is cancelled", (await admin.post(`/api/changes/${id}`, { action: "cancel", note: "smoke" })).status === 200);
+async function workFlow(admin) {
+  const made = await admin.post("/api/tasks", { title: `Smoke task ${stamp}`, priority: "p2", dueAt: inMinutes(60) });
+  const task = made.json?.task;
+  if (check("task is created", made.status === 201 && task?.ref, made.json)) {
+    check("an unknown field is refused, not ignored", (await admin.patch(`/api/tasks/${task.id}`, { incidentId: 1 })).status === 422);
+    await Promise.all([admin.patch(`/api/tasks/${task.id}`, { priority: "p1" }), admin.patch(`/api/tasks/${task.id}`, { externalRef: "OPS-1" })]);
+    const done = await admin.patch(`/api/tasks/${task.id}`, { status: "done" });
+    check("edits of different fields all stay, and the task is finished", done.json?.task?.status === "done" && done.json.task.priority === "p1" && done.json.task.externalRef === "OPS-1", done.json);
+    check("search finds the task", (await admin.get(`/api/search?q=${encodeURIComponent(`Smoke task ${stamp}`)}`)).json?.results?.some((hit) => hit.kind === "task"));
+    check("task is removed", (await admin.remove(`/api/tasks/${task.id}`)).status === 200);
   }
 
   const reminder = await admin.post("/api/reminders", { title: "Smoke reminder", dueAt: inMinutes(600) });
@@ -296,15 +231,15 @@ async function machineAccess(admin) {
   const token = created.json?.token;
   if (!check("API token is issued", created.status === 201 && token?.startsWith("odk_"), created.json)) return;
   const script = client(token);
-  check("token reads", (await script.get("/api/incidents")).status === 200);
+  check("token reads", (await script.get("/api/tasks")).status === 200);
   check("a read-only token cannot write", (await script.post("/api/tasks", { title: "not allowed" })).status === 403);
   const id = (await admin.get("/api/tokens")).json?.tokens?.find((row) => row.name === `Smoke ${stamp}`)?.id;
   check("token is revoked", (await admin.remove(`/api/tokens/${id}`)).status === 200);
-  check("a revoked token is dead", (await script.get("/api/incidents")).status === 401);
+  check("a revoked token is dead", (await script.get("/api/tasks")).status === 401);
 
   const metrics = await admin.get("/api/metrics");
-  check("metrics are exposed", metrics.status === 200 && /^opscraft_alerts_firing\{/m.test(metrics.text), metrics.status);
-  for (const kind of ["incidents", "runbooks", "activity"]) check(`export ${kind}`, (await admin.get(`/api/export/${kind}`)).status === 200);
+  check("metrics are exposed", metrics.status === 200 && /^opscraft_tasks_open /m.test(metrics.text), metrics.status);
+  for (const kind of ["tasks", "runbooks", "activity"]) check(`export ${kind}`, (await admin.get(`/api/export/${kind}`)).status === 200);
   check("live counters answer", (await admin.get("/api/pulse")).status === 200);
   check("notifications answer", Array.isArray((await admin.get("/api/notifications")).json?.items));
 }
@@ -320,7 +255,7 @@ async function people(admin) {
     const person = client();
     await person.post("/api/auth/login", { email: address, password: temporary });
     const gate = await person.get("/");
-    check(`${role} has to replace the temporary password`, gate.location?.includes("/password") && (await person.get("/api/incidents")).status === 403, gate.status);
+    check(`${role} has to replace the temporary password`, gate.location?.includes("/password") && (await person.get("/api/tasks")).status === 403, gate.status);
     const changed = await person.patch("/api/auth/password", { currentPassword: temporary, newPassword: chosen });
     check(`${role} chooses a password`, changed.status === 200 && (await person.get("/")).status === 200, changed.json);
     return { person, id: created.json?.user?.id ?? created.json?.member?.id };
@@ -329,24 +264,16 @@ async function people(admin) {
   const operator = await hire("operator");
   const viewer = await hire("viewer");
 
-  const lead = await hire("editor");
-  const inHours = (hours) => new Date(Date.now() + hours * 3_600_000).toISOString();
-  const plan = (await admin.post("/api/changes", { title: `Smoke four eyes ${stamp}`, kind: "normal", plannedStart: inHours(1), plannedEnd: inHours(2), rollbackPlan: "- undo" })).json?.change;
-  await lead.person.patch(`/api/changes/${plan?.id}`, { implementationPlan: "- rewritten" });
-  const sent = (await lead.person.post(`/api/changes/${plan?.id}`, { action: "submit" })).json?.change;
-  check("nobody approves a change they have rewritten", (await lead.person.post(`/api/changes/${plan?.id}`, { action: "approve", seen: sent?.updatedAt })).status === 403);
-  check("an approval of an older version is refused", [403, 409].includes((await admin.post(`/api/changes/${plan?.id}`, { action: "approve", seen: plan?.updatedAt })).status));
-  await admin.post(`/api/changes/${plan?.id}`, { action: "cancel", note: "smoke" });
-
   const leftover = (await viewer.person.post("/api/tokens", { name: "Smoke token", readOnly: true, expiresInDays: 1 })).json?.token;
   await viewer.person.patch("/api/auth/password", { currentPassword: chosen, newPassword: `${chosen}x` });
-  check("a new password ends API tokens", Boolean(leftover) && (await client(leftover).get("/api/alerts")).status === 401);
+  check("a new password ends API tokens", Boolean(leftover) && (await client(leftover).get("/api/tasks")).status === 401);
 
-  check("viewer reads", (await viewer.person.get("/api/alerts")).status === 200);
+  check("viewer reads", (await viewer.person.get("/api/tasks")).status === 200);
   for (const [name, path, body] of [
-    ["raise an alert", "/api/alerts", { title: "viewer alert" }],
-    ["declare an incident", "/api/incidents", { title: "viewer incident" }],
     ["create a task", "/api/tasks", { title: "viewer task" }],
+    ["write a runbook", "/api/runbooks", { title: "viewer runbook", body: "- [ ] x", category: "QA" }],
+    ["write a document", "/api/documents", { kind: "instruction", title: "viewer document", body: "x" }],
+    ["create a table", "/api/sheets", { title: "viewer table", columns: [{ id: "a", name: "A", type: "text" }] }],
   ]) check(`viewer cannot ${name}`, (await viewer.person.post(path, body)).status === 403);
   for (const path of ["/api/team", "/api/roles", "/api/settings"]) check(`operator cannot open ${path}`, (await operator.person.get(path)).status === 403);
   const denied = await operator.person.get("/admin/activity");
@@ -355,7 +282,7 @@ async function people(admin) {
   await scopes(admin, operator, viewer);
 
   const blocked = await admin.patch(`/api/team/${viewer.id}`, { active: false });
-  check("blocking an account ends its sessions", blocked.status === 200 && (await viewer.person.get("/api/alerts")).status === 401, blocked.json);
+  check("blocking an account ends its sessions", blocked.status === 200 && (await viewer.person.get("/api/tasks")).status === 401, blocked.json);
 }
 
 const refused = (page) => page.status !== 200 || page.text.includes("NEXT_REDIRECT") || page.text.includes("NEXT_HTTP_ERROR_FALLBACK");
@@ -377,12 +304,12 @@ async function scopes(admin, operator, viewer) {
   check("an administrator can delete any record", gone.json?.deleted === 2 && (await operator.person.get(`/api/notes/${secret?.id}`)).status === 404, gone.json);
 
   const before = (await admin.get("/api/settings")).json?.settings?.sections;
-  const closed = await admin.patch("/api/settings", { sections: { notes: ["admin"], reports: [], changes: [] } });
+  const closed = await admin.patch("/api/settings", { sections: { notes: ["admin"], reminders: [], tasks: [] } });
   check("sections are closed", closed.status === 200, closed.json);
-  check("a closed section answers neither page nor API", (await operator.person.get("/api/notes")).status === 403 && refused(await operator.person.get("/notes")) && refused(await admin.get("/reports")));
-  for (const path of ["/api/export/changes", "/api/export/%63hanges"]) check(`nor its export at ${path}`, (await admin.get(path)).status === 403);
-  check("nor its counter", (await admin.get("/api/pulse")).json?.approvals === 0);
-  check("and leaves the menu", !(await operator.person.get("/tasks")).text.includes('href="/notes"'));
+  check("a closed section answers neither page nor API", (await operator.person.get("/api/notes")).status === 403 && refused(await operator.person.get("/notes")) && refused(await admin.get("/reminders")));
+  for (const path of ["/api/export/tasks", "/api/export/%74asks"]) check(`nor its export at ${path}`, (await admin.get(path)).status === 403);
+  check("nor its counter", (await admin.get("/api/pulse")).json?.tasks === 0);
+  check("and leaves the menu", !(await operator.person.get("/documents")).text.includes('href="/notes"'));
   check("who still has it is not affected", (await admin.get("/api/notes")).status === 200);
   check("others cannot open sections for themselves", (await operator.person.patch("/api/settings", { sections: { notes: ["operator"] } })).status === 403);
   const restored = await admin.patch("/api/settings", { sections: before });
@@ -398,19 +325,12 @@ async function main() {
   await knowledgeFlow(admin);
   await preferencesFlow(admin);
 
-  const service = (await admin.post("/api/services", { name: `smoke-${stamp}`, tier: "low", ownerTeam: "QA" })).json?.service;
-  if (check("service is registered", service?.id)) {
-    await alertFlow(admin, service.id);
-    await incidentFlow(admin, service.id);
-    await runbookFlow(admin, service.id);
-    await planningFlow(admin, service.id);
-    check("service page renders", (await admin.get(`/services/${service.slug}`)).status === 200);
-    check("service is removed", (await admin.remove(`/api/services/${service.id}`)).status === 200);
-  }
+  await workFlow(admin);
+  await runbookFlow(admin);
   await machineAccess(admin);
   if (full) await people(admin);
   await admin.post("/api/auth/logout");
-  check("signing out ends the session", (await admin.get("/api/incidents")).status === 401);
+  check("signing out ends the session", (await admin.get("/api/tasks")).status === 401);
 }
 
 main()

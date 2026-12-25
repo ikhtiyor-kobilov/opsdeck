@@ -71,7 +71,7 @@ export function useAction() {
 export function ErrorNote({ children, className }: { children: ReactNode; className?: string }) {
   if (!children) return null;
   return (
-    <p role="alert" className={cn("rounded-control border border-fire/50 bg-fire/12 px-3 py-2 text-[13.5px] text-danger", className)}>
+    <p role="alert" className={cn("rounded-control border border-fire/50 bg-fire/12 px-3 py-2 text-[13px] text-danger", className)}>
       {children}
     </p>
   );
@@ -113,7 +113,7 @@ export function ActionButton({
   if (asking) {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
-        <span className="text-[13.5px]">{confirm}</span>
+        <span className="text-[13px]">{confirm}</span>
         <button type="button" autoFocus onClick={go} disabled={pending} className="btn btn-danger btn-sm">
           {pending ? <Loader2 size={14} className="animate-spin" /> : null}
           {t("common.yes")}
@@ -204,7 +204,12 @@ export function Sheet({ open, onClose, title, wide, children }: { open: boolean;
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // The browser starts at the close button. With a keyboard the first field is the better place;
+      // on a touch screen that would only throw the keyboard over half of the form.
+      if (!dialog.contains(document.activeElement?.closest("form") ?? null) && matchMedia("(pointer: fine)").matches) dialog.querySelector<HTMLElement>("form input:not([type=hidden]), form select, form textarea")?.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (

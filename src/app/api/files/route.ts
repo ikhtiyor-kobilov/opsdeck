@@ -5,6 +5,7 @@ import { apiError, json, withAuth } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { MAX_FILE_BYTES } from "@/lib/knowledge/options";
 import { listFiles } from "@/lib/knowledge/queries";
+import { apiSlice, pageFacts } from "@/lib/paging";
 import { hasPermission } from "@/lib/rbac";
 import { sectionsFor } from "@/lib/settings";
 import { readUpload } from "@/lib/uploads";
@@ -14,7 +15,8 @@ export const dynamic = "force-dynamic";
 export const GET = withAuth(async ({ user, request }) => {
   if (!(await sectionsFor(user.role)).has("files")) return apiError("This section is switched off for your role", 403);
   const params = new URL(request.url).searchParams;
-  return json({ files: await listFiles({ q: params.get("q") ?? undefined, type: params.get("type") ?? undefined }) });
+  const list = await listFiles({ q: params.get("q") ?? undefined, type: params.get("type") ?? undefined }, apiSlice(params));
+  return json({ files: list.rows, ...pageFacts(list) });
 });
 
 /** Any text a person may write can hold a picture, so any of the writing permissions is enough. */

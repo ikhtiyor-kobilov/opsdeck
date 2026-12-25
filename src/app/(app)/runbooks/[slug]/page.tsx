@@ -8,7 +8,6 @@ import { ActionButton } from "@/components/form";
 import { PrintButton } from "@/components/print-button";
 import { RedirectingDelete } from "@/components/redirecting-delete";
 import { RunChecklist, RunLauncher } from "@/components/run-mode";
-import { SectionLink } from "@/components/section-link";
 import { Time } from "@/components/time";
 import { TrackChip } from "@/components/track";
 import { Chip, PageHeader, Panel, PanelHeader } from "@/components/ui";
@@ -17,8 +16,7 @@ import { getI18n } from "@/lib/i18n";
 import { calloutLabels, parseRunSteps, renderMarkdown } from "@/lib/markdown";
 import { getRunbook } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
-import { sectionsFor } from "@/lib/settings";
-import { INCIDENT_STATUS, RUNBOOK_STATUS, SEVERITY, cn } from "@/lib/utils";
+import { RUNBOOK_STATUS, cn } from "@/lib/utils";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ version?: string }> };
 
@@ -35,7 +33,6 @@ export default async function RunbookPage({ params, searchParams }: Props) {
   const [{ t }, { slug }, { version }, user] = await Promise.all([getI18n(), params, searchParams, requireSection("runbooks")]);
   const data = await getRunbook(slug);
   if (!data) notFound();
-  const open = await sectionsFor(user.role);
   const { runbook } = data;
   const old = version && Number(version) !== runbook.version ? data.revisions.find((revision) => String(revision.version) === version) : undefined;
   const shown = old ?? runbook;
@@ -93,7 +90,7 @@ export default async function RunbookPage({ params, searchParams }: Props) {
           {!activeRun && runbook.status === "published" && canRun && steps.length > 0 ? (
             <Panel className="no-print p-4">
               <RunLauncher runbookId={runbook.id} />
-              <p className="mt-2.5 text-[13.5px] text-muted">{t("rb.runHint", { count: steps.length })}</p>
+              <p className="mt-2.5 text-[13px] text-muted">{t("rb.runHint", { count: steps.length })}</p>
             </Panel>
           ) : null}
           <Panel as="section">
@@ -110,16 +107,6 @@ export default async function RunbookPage({ params, searchParams }: Props) {
                     <Link href={`/runbooks?track=${runbook.track}`}>
                       <TrackChip track={runbook.track} label={t(`track.${runbook.track}`)} />
                     </Link>
-                  </dd>
-                </>
-              ) : null}
-              {data.serviceSlug ? (
-                <>
-                  <dt className="label">{t("common.service")}</dt>
-                  <dd>
-                    <SectionLink href={`/services/${data.serviceSlug}`} className="link">
-                      {data.serviceName}
-                    </SectionLink>
                   </dd>
                 </>
               ) : null}
@@ -156,7 +143,7 @@ export default async function RunbookPage({ params, searchParams }: Props) {
               <ul className="divide-y divide-line">
                 {data.runHistory.map((run) => (
                   <li key={run.id} className="flex items-center gap-3 px-4 py-2.5 text-[14px]">
-                    <span className="figure text-[14.5px]">
+                    <span className="figure text-[14px]">
                       {run.steps.filter((step) => step.done).length}/{run.steps.length}
                     </span>
                     <span className="min-w-0 flex-1 truncate">
@@ -171,22 +158,6 @@ export default async function RunbookPage({ params, searchParams }: Props) {
               </ul>
             </Panel>
           ) : null}
-          {open.has("incidents") && data.relatedIncidents.length > 0 ? (
-            <Panel as="section" className="no-print">
-              <PanelHeader title={t("rb.usedIn")} />
-              <ul className="divide-y divide-line">
-                {data.relatedIncidents.map((incident) => (
-                  <li key={incident.id}>
-                    <Link href={`/incidents/${incident.id}`} className="flex items-center gap-3 px-4 py-2.5 text-[14px] hover:bg-surface-2">
-                      <Chip className={SEVERITY[incident.severity].className}>{SEVERITY[incident.severity].label}</Chip>
-                      <span className="min-w-0 flex-1 truncate">{incident.title}</span>
-                      <span className={INCIDENT_STATUS[incident.status].text}>{t(`status.${incident.status}`)}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          ) : null}
           {data.revisions.length > 1 ? (
             <Panel as="section" className="no-print">
               <PanelHeader title={t("rb.versions")} />
@@ -194,7 +165,7 @@ export default async function RunbookPage({ params, searchParams }: Props) {
                 {data.revisions.map((revision) => (
                   <li key={revision.id}>
                     <Link href={`/runbooks/${runbook.slug}?version=${revision.version}`} aria-current={revision.version === shown.version ? "true" : undefined} className={cn("flex gap-3 px-4 py-2.5 text-[14px] hover:bg-surface-2", revision.version === shown.version && "bg-surface-2")}>
-                      <span className="figure w-7 text-[14.5px]">{revision.version}</span>
+                      <span className="figure w-7 text-[14px]">{revision.version}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{revision.note ?? t("rb.noNote")}</span>
                         <span className="block text-[13px] text-muted">

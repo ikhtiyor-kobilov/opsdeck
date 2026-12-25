@@ -2,24 +2,23 @@
 
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
-import { CheckField, ErrorNote, Field, useAction } from "@/components/form";
+import { ErrorNote, Field, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
 import { Panel, PanelHeader } from "@/components/ui";
 import { EFFECTS, type Effects } from "@/lib/preferences";
 
-type Values = { workspaceName: string; effects: Effects; slaSev1Minutes: number; statusPagePublic: boolean };
+type Values = { workspaceName: string; effects: Effects };
 
-export function WorkspaceSettings({ statusPageLocked, ...values }: Values & { statusPageLocked: boolean }) {
+export function WorkspaceSettings(values: Values) {
   const { t } = useI18n();
   const { run, pending, error } = useAction();
   const [form, setForm] = useState<Values>(values);
-  const { statusPagePublic, ...rest } = form;
   return (
     <form
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void run("/api/settings", { method: "PATCH", body: statusPageLocked ? rest : { ...rest, statusPagePublic } }, { toast: t("common.saved") });
+        void run("/api/settings", { method: "PATCH", body: form }, { toast: t("common.saved") });
       }}
     >
       <Panel as="section">
@@ -37,15 +36,6 @@ export function WorkspaceSettings({ statusPageLocked, ...values }: Values & { st
               ))}
             </select>
           </Field>
-        </div>
-      </Panel>
-      <Panel as="section">
-        <PanelHeader title={t("nav.operations")} />
-        <div className="space-y-4 p-4">
-          <Field label={t("gen.sla")} hint={t("gen.slaHint")} className="max-w-sm">
-            <input type="number" required min={5} max={240} className="input" value={form.slaSev1Minutes} onChange={(event) => setForm({ ...form, slaSev1Minutes: Number(event.target.value) })} />
-          </Field>
-          {statusPageLocked ? <p className="text-[14px] text-muted">{t("gen.statusLocked")}</p> : <CheckField label={t("gen.statusPage")} hint={t("gen.statusPageHint")} checked={form.statusPagePublic} onChange={(checked) => setForm({ ...form, statusPagePublic: checked })} />}
         </div>
       </Panel>
       <ErrorNote>{error}</ErrorNote>

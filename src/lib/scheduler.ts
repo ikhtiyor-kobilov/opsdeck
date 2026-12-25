@@ -1,33 +1,14 @@
-import { and, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { db } from "@/db";
-import {
-  activityLog,
-  alerts,
-  incidents,
-  notifications,
-  reminders,
-  sessions,
-  users,
-} from "@/db/schema";
+import { activityLog, notifications, reminders, sessions, users } from "@/db/schema";
 import { background } from "@/lib/background";
 import { isLeader } from "@/lib/leader";
 import { baseUrl as publicBaseUrl } from "@/lib/base-url";
 import { createLogger, serializeError } from "@/lib/logger";
-import { notifyRoles, notifyUsers } from "@/lib/notifications";
+import { notifyUsers } from "@/lib/notifications";
 import { runOpsSweeps } from "@/lib/ops/sweeps";
 import { getSettings } from "@/lib/settings";
-import { durationBetween } from "@/lib/utils";
-import {
-  broadcastTelegram,
-  incidentEscalationMessage,
-  pollTelegramUpdates,
-  reminderMessage,
-  sayIn,
-  sendTelegramMessage,
-  telegramAudience,
-  wantsTelegram,
-  type TelegramUpdate,
-} from "@/lib/telegram";
+import { pollTelegramUpdates, reminderMessage, sayIn, sendTelegramMessage, wantsTelegram, type TelegramUpdate } from "@/lib/telegram";
 import { handleTelegramUpdate } from "@/lib/telegram-bot";
 
 const log = createLogger("scheduler");
@@ -64,7 +45,6 @@ export async function sweepReminders() {
         notes: reminders.notes,
         dueAt: reminders.dueAt,
         channelId: reminders.channelId,
-        incidentId: reminders.incidentId,
         userId: reminders.userId,
         telegramChatId: users.telegramChatId,
         telegramEnabled: users.telegramEnabled,
@@ -98,10 +78,6 @@ export async function sweepReminders() {
         .returning({ id: reminders.id });
       if (claimed.length === 0) continue;
 
-      const link = reminder.incidentId
-        ? `${baseUrl}/incidents/${reminder.incidentId}`
-        : `${baseUrl}/reminders`;
-
       await notifyUsers([reminder.userId], {
         kind: "reminder",
         title: reminder.title,
@@ -117,7 +93,7 @@ export async function sweepReminders() {
       if (!(await wantsTelegram(reminder, "reminders"))) continue;
       const result = await sendTelegramMessage(
         reminder.telegramChatId!,
-        reminderMessage(sayIn(reminder.locale), { title: reminder.title, notes: reminder.notes, dueAt: reminder.dueAt, timeZone: reminder.timezone, url: link }),
+        reminderMessage(sayIn(reminder.locale), { title: reminder.title, notes: reminder.notes, dueAt: reminder.dueAt, timeZone: reminder.timezone, url: `${baseUrl}/reminders` }),
       );
       if (!result.ok) log.warn("reminder not delivered to telegram", { reminderId: reminder.id, error: result.error });
     }
@@ -129,73 +105,6 @@ export async function sweepReminders() {
   } finally {
     globalForScheduler.__opscraftSweepRunning = false;
     globalForScheduler.__opscraftLastSweepAt = Date.now();
-  }
-}
-
-/**
- * Pages the team when a SEV1 incident has been open past the configured
- * threshold. Idempotency marker: an activity_log row with verb "escalated"
- * for the incident id. The INSERT only commits a row when no marker exists yet,
- * so overlapping sweeps cannot page twice.
- */
-async function sweepSlaEscalations() {
-  const appSettings = await getSettings();
-
-  const baseUrl = publicBaseUrl();
-  const thresholdMinutes = appSettings.slaSev1Minutes;
-
-  const overdue = await db
-    .select({
-      id: incidents.id,
-      ref: incidents.ref,
-      title: incidents.title,
-      severity: incidents.severity,
-      detectedAt: incidents.detectedAt,
-      commanderName: users.name,
-    })
-    .from(incidents)
-    .leftJoin(users, eq(users.id, incidents.commanderId))
-    .where(
-      and(
-        eq(incidents.severity, "sev1"),
-        ne(incidents.status, "resolved"),
-        sql`${incidents.detectedAt} < now() - (${thresholdMinutes} || ' minutes')::interval`,
-      ),
-    )
-    .limit(20);
-
-  for (const incident of overdue) {
-    const claimed = await db.execute(sql`
-      INSERT INTO activity_log (actor_name, verb, entity, entity_id, summary)
-      SELECT 'system', 'escalated', 'incident', ${incident.id},
-        ${`escalated ${incident.ref}, open for more than ${thresholdMinutes} minutes`}
-      WHERE NOT EXISTS (
-        SELECT 1 FROM activity_log WHERE entity = 'incident' AND entity_id = ${incident.id} AND verb = 'escalated'
-      )
-      RETURNING id
-    `);
-    if (claimed.rows.length === 0) continue;
-
-    await notifyRoles(["admin", "editor", "operator"], (t) => ({
-      kind: "alert",
-      title: t("n.sevEscalated", { ref: incident.ref, minutes: thresholdMinutes }),
-      body: incident.title,
-      href: `/incidents/${incident.id}`,
-      icon: "incident",
-    }));
-
-    if (appSettings.telegram.botToken && appSettings.telegram.alertOnEscalation) {
-      await broadcastTelegram("incidents", (say) =>
-        incidentEscalationMessage(say, {
-          ref: incident.ref,
-          title: incident.title,
-          severity: incident.severity,
-          openFor: durationBetween(incident.detectedAt, new Date()),
-          commander: incident.commanderName,
-          url: `${baseUrl}/incidents/${incident.id}`,
-        }),
-      );
-    }
   }
 }
 
@@ -247,8 +156,7 @@ async function pollTelegramOnce() {
 
 /**
  * Keeps the database tidy: drops expired sessions, read notifications older
- * than 90 days, and audit rows and unlinked resolved alerts older than 180
- * days. Runs once a day.
+ * than 90 days and audit rows older than 180 days. Runs once a day.
  */
 async function sweepRetention() {
   const now = new Date();
@@ -258,7 +166,6 @@ async function sweepRetention() {
     await db.delete(notifications).where(lt(notifications.readAt, ninetyDays));
     const hundredEighty = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
     await db.delete(activityLog).where(lt(activityLog.createdAt, hundredEighty));
-    await db.delete(alerts).where(and(eq(alerts.status, "resolved"), lt(alerts.resolvedAt, hundredEighty), isNull(alerts.incidentId)));
   } catch (error) {
     log.error("retention failed", { err: serializeError(error) });
   }
@@ -271,7 +178,7 @@ export function startScheduler() {
   const sweepTimer = setInterval(() => {
     background("sweep", async () => {
       if (!(await isLeader())) return;
-      const results = await Promise.allSettled([sweepReminders(), sweepSlaEscalations(), runOpsSweeps()]);
+      const results = await Promise.allSettled([sweepReminders(), runOpsSweeps()]);
       for (const result of results) {
         if (result.status === "rejected") log.error("sweep failed", { err: serializeError(result.reason) });
       }
@@ -297,9 +204,4 @@ export function startScheduler() {
   const retentionTimer = setInterval(retentionTick, 24 * 60 * 60 * 1000);
   if (typeof retentionTimer.unref === "function") retentionTimer.unref();
   globalForScheduler.__opscraftRetentionTimer = retentionTimer;
-}
-
-export async function telegramAudienceCount() {
-  const audience = await telegramAudience();
-  return audience.length;
 }

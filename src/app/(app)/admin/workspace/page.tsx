@@ -18,7 +18,7 @@ export default async function WorkspacePage() {
   return (
     <div className="max-w-[980px] space-y-4">
       <PageHeader title={t("adm.tab.workspace")} description={t("gen.description")} />
-      <WorkspaceSettings workspaceName={settings.workspaceName} effects={settings.effects} slaSev1Minutes={settings.slaSev1Minutes} statusPagePublic={settings.statusPagePublic} statusPageLocked={process.env.STATUS_PAGE_PUBLIC === "false"} />
+      <WorkspaceSettings workspaceName={settings.workspaceName} effects={settings.effects} />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { runbookRevisions, runbooks } from "@/db/schema";
 import { apiError, json, readBody, withAuth, withWriter } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
+import { apiSlice, pageFacts } from "@/lib/paging";
 import { listRunbooks } from "@/lib/queries";
 import { hasPermission } from "@/lib/rbac";
 import { runbookEvent } from "@/lib/runbook-event";
@@ -14,14 +15,13 @@ export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async ({ request }) => {
   const params = new URL(request.url).searchParams;
-  const data = await listRunbooks({
+  const list = await listRunbooks({
     q: params.get("q") ?? undefined,
     status: params.get("status") ?? undefined,
-    service: params.get("service") ?? undefined,
     tag: params.get("tag") ?? undefined,
     track: params.get("track") ?? undefined,
-  });
-  return json({ runbooks: data });
+  }, apiSlice(params));
+  return json({ runbooks: list.rows, ...pageFacts(list) });
 });
 
 async function uniqueSlug(base: string) {
@@ -57,7 +57,6 @@ export const POST = withWriter(async ({ user, request }) => {
       track: input.track ?? null,
       tags: input.tags,
       status: input.status,
-      serviceId: input.serviceId ?? null,
       authorId: user.id,
       estimatedMinutes: input.estimatedMinutes,
       version: 1,

@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { FilterBar } from "@/components/filter-bar";
 import { NoteCard, NoteComposer } from "@/components/note-manager";
+import { Pager } from "@/components/pager";
 import { EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
-import { listNotes } from "@/lib/knowledge/queries";
+import { listNotes, listNoteTags } from "@/lib/knowledge/queries";
+import { pageOf } from "@/lib/paging";
 import { hasPermission } from "@/lib/rbac";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -12,10 +14,11 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.notes") };
 }
 
-export default async function NotesPage({ searchParams }: { searchParams: Promise<{ q?: string; tag?: string; whose?: string }> }) {
+export default async function NotesPage({ searchParams }: { searchParams: Promise<{ q?: string; tag?: string; whose?: string; page?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("notes")]);
-  const notes = await listNotes(user.id, { q: params.q, tag: params.tag, mine: params.whose === "mine" });
-  const tags = [...new Set([...(params.tag ? [params.tag] : []), ...notes.flatMap((note) => note.tags)])].sort();
+  const [list, known] = await Promise.all([listNotes(user.id, { q: params.q, tag: params.tag, mine: params.whose === "mine" }, { page: pageOf(params.page) }), listNoteTags(user.id)]);
+  const notes = list.rows;
+  const tags = params.tag && !known.includes(params.tag) ? [params.tag, ...known] : known;
   const filtered = Boolean(params.q || params.tag || params.whose);
 
   return (
@@ -40,6 +43,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
           ))}
         </div>
       )}
+      <Pager path="/notes" params={params} list={list} t={t} />
     </div>
   );
 }

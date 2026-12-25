@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.activity") };
 }
 
-const ENTITIES = ["runbook", "run", "service", "incident", "alert", "change", "task", "note", "document", "sheet", "file", "reminder", "user", "session", "token", "rbac", "settings", "integration", "escalation", "webhook"];
+const ENTITIES = ["runbook", "run", "task", "note", "document", "sheet", "file", "reminder", "user", "session", "token", "rbac", "settings", "webhook"];
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ q?: string; actor?: string; entity?: string; before?: string }> }) {
   const [{ t, locale }, params, user] = await Promise.all([getI18n(), searchParams, requireUser()]);
@@ -56,13 +56,13 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
             </h2>
             <ul className="divide-y divide-line border-b border-line">
               {entries.map(({ entry, accent }) => (
-                <li key={entry.id} className="flex items-baseline gap-3 px-4 py-2 text-[14.5px]">
-                  <Time value={entry.createdAt} style="time" className="figure w-12 shrink-0 text-[13.5px] text-muted" />
+                <li key={entry.id} className="flex items-baseline gap-3 px-4 py-2 text-[14px]">
+                  <Time value={entry.createdAt} style="time" className="figure w-12 shrink-0 text-[13px] text-muted" />
                   {entry.actorId ? <Avatar name={entry.actorName} accent={accent} size={22} className="self-center" /> : <span className="lamp mx-1.5 self-center" />}
                   <p className="min-w-0 flex-1 break-words">
                     <span className="font-medium">{entry.actorName && entry.actorName !== "system" ? entry.actorName : t("common.system")}</span> {localizeRecord(entry.summary, locale, t)}
                   </p>
-                  <span className="shrink-0 text-[13.5px] text-muted max-sm:hidden">{t(`act.entity.${entry.entity}`)}</span>
+                  <span className="shrink-0 text-[13px] text-muted max-sm:hidden">{t(`act.entity.${entry.entity}`)}</span>
                 </li>
               ))}
             </ul>

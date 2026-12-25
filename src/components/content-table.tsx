@@ -88,11 +88,11 @@ export function ContentTable({ kind, rows, linked, members }: { kind: ContentKin
                 ) : (
                   <>
                     {row.href && linked ? (
-                      <Link href={row.href} prefetch={false} className="link text-[15px] font-medium">
+                      <Link href={row.href} prefetch={false} className="link text-[14px] font-medium">
                         {row.title || t("note.untitled")}
                       </Link>
                     ) : (
-                      <span className="text-[15px] font-medium">{row.title || t("note.untitled")}</span>
+                      <span className="text-[14px] font-medium">{row.title || t("note.untitled")}</span>
                     )}
                     {row.detail ? <span className="block text-[13px] text-muted">{row.detail}</span> : null}
                   </>

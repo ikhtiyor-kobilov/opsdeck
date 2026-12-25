@@ -21,7 +21,7 @@ let bootstrapPromise: Promise<{ seeded: boolean; reason?: string }> | null = nul
  *  2. one workspace administrator is created from OPSCRAFT_ADMIN_EMAIL /
  *     OPSCRAFT_ADMIN_PASSWORD so the console can be reached at all.
  *
- * No sample services, runbooks, incidents or extra users are ever created —
+ * No sample tasks, runbooks, documents or extra users are ever created —
  * production starts empty and every record comes from your team.
  */
 async function runBootstrap() {

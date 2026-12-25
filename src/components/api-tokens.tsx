@@ -25,10 +25,10 @@ export function ApiTokens({ tokens, baseUrl }: { tokens: Awaited<ReturnType<type
     <>
       <ul className="divide-y divide-line">
         {tokens.map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 text-[14.5px]">
+          <li key={item.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 text-[14px]">
             <span className="flex-1 basis-48">
               <span className="font-medium">{item.name}</span>
-              <span className="block text-[13.5px] text-muted">
+              <span className="block text-[13px] text-muted">
                 <span className="font-mono">{item.prefix}…</span>, {t(item.readOnly ? "tok.readOnly" : "tok.full")}
               </span>
             </span>
@@ -65,7 +65,7 @@ export function ApiTokens({ tokens, baseUrl }: { tokens: Awaited<ReturnType<type
         {token ? (
           <div className="space-y-4 p-5">
             <SecretOnce label={t("tok.token")} value={token} />
-            <CodeBlock>{`curl -H "Authorization: Bearer ${token}" ${baseUrl}/api/incidents`}</CodeBlock>
+            <CodeBlock>{`curl -H "Authorization: Bearer ${token}" ${baseUrl}/api/tasks`}</CodeBlock>
             <button type="button" className="btn btn-primary" onClick={close}>
               {t("common.close")}
             </button>

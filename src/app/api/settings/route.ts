@@ -14,17 +14,11 @@ const settingsSchema = z.object({
   telegram: z
     .object({
       botToken: z.string().max(200).nullable().optional(),
-      defaultChatId: z.string().max(64).optional(),
-      alertOnDeclare: z.boolean().optional(),
-      alertOnResolve: z.boolean().optional(),
       alertOnReminders: z.boolean().optional(),
-      alertOnEscalation: z.boolean().optional(),
       alertOnTasks: z.boolean().optional(),
       pollingEnabled: z.boolean().optional(),
     })
     .optional(),
-  statusPagePublic: z.boolean().optional(),
-  slaSev1Minutes: z.number().int().min(5).max(240).optional(),
   workspaceName: z.string().trim().max(40).optional(),
   effects: z.enum(EFFECTS).optional(),
   sections: z.partialRecord(z.enum(SECTION_KEYS), z.array(z.enum(SECTION_ROLES))).optional(),

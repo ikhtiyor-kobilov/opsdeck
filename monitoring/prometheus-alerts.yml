@@ -13,22 +13,14 @@ groups:
           summary: "OpsCraft does not answer"
           description: "The app or its database is down. Check `docker compose ps` and the app logs."
 
-      - alert: OpsCraftAlertUnattended
-        expr: opscraft_alert_oldest_unacknowledged_seconds > 900
-        for: 1m
+      - alert: OpsCraftSchedulerStuck
+        expr: opscraft_reminders_late > 0
+        for: 5m
         labels:
           severity: critical
         annotations:
-          summary: "An alert has been waiting for more than 15 minutes"
-          description: "Nobody has acknowledged it. Check the escalation policy and whether Telegram is linked."
-
-      - alert: OpsCraftSev1OpenTooLong
-        expr: opscraft_incidents_open_by_severity{severity="sev1"} > 0
-        for: 30m
-        labels:
-          severity: critical
-        annotations:
-          summary: "A SEV1 incident has been open for more than 30 minutes"
+          summary: "{{ $value }} reminders were not delivered in time"
+          description: "The scheduler has stopped, so no reminder or overdue task is announced. Look for errors in the log of the app container, then restart it."
 
       - alert: OpsCraftRunbooksStale
         expr: opscraft_runbooks_stale > 5
@@ -37,7 +29,7 @@ groups:
           severity: info
         annotations:
           summary: "{{ $value }} runbooks have not been reviewed for a long time"
-          description: "A runbook nobody has checked is a risk during an incident. Open Runbooks and review them."
+          description: "A runbook nobody has checked can do harm when it is needed. Open Runbooks and review them."
 
       - alert: OpsCraftRunForgotten
         expr: min_over_time(opscraft_runs_active[12h]) > 0

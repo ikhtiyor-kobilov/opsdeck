@@ -26,7 +26,6 @@ export const POST = withWriter(async ({ user, request }) => {
     .insert(runs)
     .values({
       runbookId: runbook.id,
-      incidentId: input.incidentId ?? null,
       startedById: user.id,
       startedByName: user.name,
       status: "running",

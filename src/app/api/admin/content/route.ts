@@ -3,6 +3,7 @@ import { apiError, json, readBody, withPermission } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { CONTENT_KINDS, deleteContent, HAND_OVER, listContent, MAX_BULK, reassignContent } from "@/lib/content-admin";
 import { VISIBILITIES } from "@/lib/knowledge/options";
+import { pageOf } from "@/lib/paging";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export const GET = withPermission("workspace:manage", async ({ user, request }) 
   const params = new URL(request.url).searchParams;
   const kind = CONTENT_KINDS.find((value) => value === params.get("kind"));
   if (!kind) return apiError(`Unknown kind. Available: ${CONTENT_KINDS.join(", ")}`, 404);
-  return json(await listContent(kind, user.id, { q: params.get("q") ?? undefined, page: Number(params.get("page")) || 1 }));
+  return json(await listContent(kind, user.id, params.get("q") ?? undefined, { page: pageOf(params.get("page")), strict: true }));
 });
 
 export const PATCH = withPermission("workspace:manage", async ({ user, request }) => {

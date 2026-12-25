@@ -2,16 +2,12 @@ import { lt } from "drizzle-orm";
 import { db } from "@/db";
 import { loginChallenges, rateLimits } from "@/db/schema";
 import { createLogger, serializeError } from "@/lib/logger";
-import { releaseSuppressed } from "@/lib/ops/alerts";
-import { runEscalations } from "@/lib/ops/paging";
 import { sweepOverdueTasks } from "@/lib/ops/tasks";
 
 const log = createLogger("sweeps");
 let running = false;
 
 const JOBS: [string, () => Promise<unknown>][] = [
-  ["release suppressed alerts", () => releaseSuppressed()],
-  ["escalate alerts", () => runEscalations()],
   ["tell people about overdue tasks", () => sweepOverdueTasks()],
   ["prune login state", async () => {
     const now = new Date();

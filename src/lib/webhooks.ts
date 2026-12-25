@@ -3,17 +3,10 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLog, webhooks, type Webhook } from "@/db/schema";
 import { background } from "@/lib/background";
+import { guardedRequest } from "@/lib/ops/net-guard";
 import { signPayload } from "@/lib/security";
 
-export const WEBHOOK_EVENTS = [
-  "incident.created",
-  "incident.status_changed",
-  "incident.resolved",
-  "alert.firing",
-  "alert.resolved",
-  "change.status_changed",
-  "runbook.published",
-] as const;
+export const WEBHOOK_EVENTS = ["runbook.published"] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -21,7 +14,8 @@ const RETRY_DELAYS_MS = [0, 2_000, 10_000];
 
 async function attempt(hook: Webhook, event: string, delivery: string, body: string) {
   try {
-    const response = await fetch(hook.url, {
+    // A webhook must not reach the metadata service of a cloud or this container.
+    const response = await guardedRequest(hook.url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -33,7 +27,7 @@ async function attempt(hook: Webhook, event: string, delivery: string, body: str
       body,
       signal: AbortSignal.timeout(5000),
     });
-    return { status: response.status, error: response.ok ? null : `receiver responded ${response.status}` };
+    return { status: response.status, error: response.status >= 200 && response.status < 300 ? null : `receiver responded ${response.status}` };
   } catch (cause) {
     return { status: null, error: cause instanceof Error ? cause.message : "delivery failed" };
   }

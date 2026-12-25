@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { apiError, json, readBody, withPermission } from "@/lib/api";
@@ -12,6 +12,15 @@ export const dynamic = "force-dynamic";
 
 /** Everybody else gets names from /api/options; emails and sign-in details stay here. */
 export const GET = withPermission("team:manage", async () => json({ team: await listTeam() }));
+
+const ACCENTS = teamInputSchema.shape.accent.unwrap().options;
+
+/** The colour fewest people have, so that a rota can be read at a glance. */
+async function freeAccent() {
+  const used = await db.select({ accent: users.accent, people: count() }).from(users).where(eq(users.active, true)).groupBy(users.accent);
+  const people = (accent: string) => used.find((row) => row.accent === accent)?.people ?? 0;
+  return [...ACCENTS].sort((a, b) => people(a) - people(b))[0]!;
+}
 
 export const POST = withPermission("team:manage", async ({ user, request }) => {
   const input = await readBody(request, teamInputSchema);
@@ -30,7 +39,7 @@ export const POST = withPermission("team:manage", async ({ user, request }) => {
       name: input.name,
       role: input.role,
       team: input.team ?? null,
-      accent: input.accent,
+      accent: input.accent ?? (await freeAccent()),
       timezone: defaultTimeZone(),
       passwordHash: hashPassword(input.password),
       mustChangePassword: true,

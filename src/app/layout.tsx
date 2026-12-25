@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
-import "@fontsource-variable/jetbrains-mono";
-import "@fontsource-variable/onest";
-import "@fontsource-variable/unbounded";
+import "@fontsource-variable/ibm-plex-sans/wdth.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
 import "./globals.css";
 import { resolveLocale } from "@/lib/i18n";
 import { DENSITIES, EFFECTS } from "@/lib/preferences";

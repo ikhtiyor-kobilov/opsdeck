@@ -45,7 +45,7 @@ export function PasswordForm({ onDone }: { onDone?: () => void }) {
         <Field label={t("pw.new")}>{input("next", "new-password")}</Field>
         <Field label={t("pw.repeat")}>{input("repeat", "new-password")}</Field>
       </div>
-      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-[13.5px]">
+      <ul className="flex flex-wrap gap-x-5 gap-y-1 text-[13px]">
         {RULES.map(([key, passes]) => (
           <li key={key} className="flex items-center gap-2 text-muted">
             <span className={cn("lamp", passes(form.next) && "bg-safe")} /> {t(key)}

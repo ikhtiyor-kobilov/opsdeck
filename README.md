@@ -1,31 +1,29 @@
 # OpsCraft
 
-A workspace for DevOps, SRE and system administrators: tasks, notes, runbooks, documentation and
-tables you fill in like Excel, with incidents, alerts and changes next to them. Self-hosted, one
-container plus Postgres, no telemetry. The interface is in Uzbek, English and Russian.
+A workspace for DevOps, SRE and system administrators: tasks and reminders, runbooks and instructions,
+documents, notes, tables filled in like Excel, pictures and files. Self-hosted, one container plus
+Postgres, no telemetry. The interface is in Uzbek, English and Russian.
 
 ![Sign-in page under the aurora](docs/screenshots/login.webp)
 
-[Start it](#start-it) · [Telegram](#telegram) · [Sending alerts](#sending-alerts) ·
+[Start it](#start-it) · [Telegram](#telegram) · [Scripting](#scripting) ·
 [Production](./DEPLOYMENT.md) · [Licence](#licence)
 
 | | |
 | --- | --- |
-| ![Overview](docs/screenshots/overview.png) | ![The same in the light theme](docs/screenshots/overview-light.png) |
-| **Overview.** What needs somebody now, then your own work | **Light theme.** Or follow the system |
-| ![A runbook being carried out](docs/screenshots/runbook.png) | ![Tasks on a board](docs/screenshots/tasks.png) |
-| **Runbooks.** Steps become a checklist with a record | **Tasks.** Board, priorities, deadlines |
-| ![A table of servers](docs/screenshots/table.png) | ![A guide with a diagram](docs/screenshots/document.png) |
-| **Tables.** Filled in like Excel, opens `.xlsx` | **Documents.** Pictures, code, versions |
-| ![Notes with a pasted screenshot](docs/screenshots/notes.png) | ![Switching sections on and off](docs/screenshots/sections.png) |
-| **Notes.** Paste a screenshot, tick things off | **Control panel.** Sections on and off, per role |
+| ![Overview](docs/screenshots/overview.webp) | ![The same in the light theme](docs/screenshots/overview-light.webp) |
+| **Overview.** Your tasks and reminders, and what has changed | **Light theme.** Or follow the system |
+| ![Task board](docs/screenshots/tasks.webp) | ![A runbook being carried out](docs/screenshots/runbook.webp) |
+| **Tasks.** Priorities, deadlines, an assignee | **Runbooks.** Steps become a checklist with a record |
+| ![Documents](docs/screenshots/documents.webp) | ![A table](docs/screenshots/table.webp) |
+| **Documents.** Guides, instructions and references in folders | **Tables.** Filled in like Excel, imported and exported |
 
 <details>
-<summary>An incident, and the phone view</summary>
+<summary>Control panel, and the phone view</summary>
 
-![An open incident with its timeline](docs/screenshots/incident.png)
+![Switching sections on and off](docs/screenshots/sections.webp)
 
-<img src="docs/screenshots/phone.png" alt="Tasks on a phone" width="320">
+<img src="docs/screenshots/phone.webp" alt="Overview on a phone" width="320">
 
 </details>
 
@@ -33,18 +31,12 @@ container plus Postgres, no telemetry. The interface is in Uzbek, English and Ru
 
 | Section | What it does |
 | --- | --- |
-| **Tasks** | A board with priorities, deadlines and an assignee. Follow-ups of an incident land here |
-| **Notes** | Write first, sort later. Paste a screenshot straight into the text, tick steps off, turn a note into a task. Private until you share it |
-| **Reminders** | Private, one-off or repeating, also through Telegram |
-| **Runbooks** | Markdown with versions and ready templates for DevOps, SRE and SysAdmin. Every `- [ ] step` becomes a checklist that records who did what and when |
-| **Documents** | Guides, instructions and references in folders, with a table of contents, pictures, versions and a print view |
-| **Tables** | Type, Tab, Enter, copy and paste to and from Excel, undo, pictures in cells, sums. Opens and saves `.xlsx` and `.csv` |
-| **Files** | Shared pictures and files with a link to put anywhere |
-| **Services** | What you run, its state and what depends on it. Optional public status page |
-| **Incidents** | SEV1 to SEV4, timeline, linked incidents, files, root cause and follow-ups |
-| **Alerts** | From Prometheus Alertmanager, Grafana, Zabbix or any script. Repeats are folded together and nobody's alert is forgotten: it escalates |
-| **Changes** | Plan, rollback, risk, approval by a second person, a calendar |
-| **Reports** | Time to acknowledge and resolve, noisiest alerts, downtime per service, CSV export |
+| **Tasks** | A board with priorities, deadlines and an assignee. Personal **reminders** are a tab of it |
+| **Runbooks** | Markdown with versions and templates. Every `- [ ] step` becomes a checklist that records who did what and when |
+| **Documents** | Guides in folders, with versions and a print view |
+| **Notes** | Quick notes with pictures, private or shared with the team |
+| **Tables** | Filled in like Excel, with import from and export to `.xlsx` |
+| **Files** | Shared pictures and files, up to 10 MB each |
 
 **Any section can be switched off**, for everybody or for single roles, under *Control panel,
 Sections*. Nothing is deleted: switch it on again and everything is where it was.
@@ -82,7 +74,7 @@ A sensible order for the first hour:
 2. **Control panel, Team**: one account per person. The password you give is temporary and has to be
    replaced at the first sign-in.
 3. **Runbooks**: start from a template.
-4. **Control panel, Integrations**: connect Telegram and the monitoring.
+4. **Control panel, Integrations**: connect Telegram.
 
 For production follow [DEPLOYMENT.md](./DEPLOYMENT.md).
 
@@ -105,29 +97,14 @@ If `OPSCRAFT_ADMIN_PASSWORD` is not set, a random password is printed once in th
 ## Telegram
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
-2. *Control panel, Integrations*: paste the token, optionally add a team channel, send a test message.
+2. *Control panel, Integrations*: paste the token.
 3. Everybody links their own account under *My settings, Telegram* and picks what they want to hear about.
 
-Alerts arrive with a button to acknowledge them. No public address is needed: the console asks
-Telegram for updates itself. The bot answers only linked accounts, and only in private chats.
+A task arrives with a button to mark it done, and a line sent to the bot can be saved as a task or a note.
+No public address is needed: the console asks Telegram for updates itself. The bot answers only linked accounts, and only in
+private chats.
 
-## Sending alerts
-
-Create a source under *Control panel, Integrations*, copy its token, then:
-
-```bash
-curl -X POST https://ops.example.com/api/ingest \
-  -H "authorization: Bearer oda_…" -H "content-type: application/json" \
-  -d '{"title":"Disk 92% full on db-1","severity":"warning","key":"disk-db-1","service":"postgres-main"}'
-```
-
-`key` identifies the problem: sending it again adds to the same alert, and `"status":"resolved"`
-closes it. Alertmanager, Grafana and Zabbix are understood in their own formats.
-
-Without an escalation policy an alert goes to everybody who can take it at once, and to the
-administrators again after 15 minutes. Policies are set in the same place.
-
-## Scripting the rest
+## Scripting
 
 Each person can create API tokens under *My settings, Security*. A token has its owner's permissions,
 or only the reading half of them.
@@ -137,16 +114,16 @@ curl -H "authorization: Bearer odk_…" https://ops.example.com/api/tasks
 ```
 
 Every section is backed by a JSON endpoint of the same name under `/api`: `tasks`, `notes`,
-`reminders`, `runbooks`, `documents`, `sheets`, `files`, `services`, `incidents`, `alerts`, `changes`,
-and `search`. `GET` lists, `POST` creates, `PATCH` and `DELETE` work on `/api/<name>/<id>`. Rows of a
-table are under `/api/sheets/<id>/rows`. Errors are `{ "error": "…" }` with a matching status code.
-Approving a change also needs `seen`, the `updatedAt` of the version you read. Also:
+`reminders`, `runbooks`, `documents`, `sheets`, `files` and `search`. `GET` lists, `POST` creates, `PATCH` and
+`DELETE` work on `/api/<name>/<id>`. A list comes 300 records at a time together with `total` and `pages`;
+`?page=2` gives the next part. Rows of a table are under `/api/sheets/<id>/rows`. Errors are `{ "error": "…" }` with a matching status code.
+Also:
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/health` | 200 while the database answers, otherwise 503. No sign-in |
 | `GET /api/metrics` | Prometheus text format, `Authorization: Bearer $METRICS_TOKEN` |
-| `GET /api/export/<name>` | CSV |
+| `GET /api/export/<name>` | CSV of `tasks`, `runbooks` or `activity` |
 | `POST /api/cron/reminders` | Runs the scheduler once, for hosts that put the process to sleep |
 
 Outgoing webhooks carry `x-opscraft-signature`; the integrations page shows how to check it.
@@ -162,7 +139,8 @@ All of them are listed with comments in [.env.example](./.env.example). The ones
 | `SESSION_IDLE_MINUTES` | `720` | Sign-out after inactivity |
 | `TRUST_PROXY` | `false` | Set to `true` behind one reverse proxy, otherwise all visitors share one login limit |
 | `OPSCRAFT_INSECURE_COOKIES` | `false` | `true` only for plain HTTP inside a trusted network |
-| `STATUS_PAGE_PUBLIC` | `true` | `false` removes the public `/status` page |
+| `OUTBOUND_BLOCKED_NETWORKS` | empty | Networks webhooks must not reach, `10.20.0.0/16,192.168.7.0/24` |
+| `OUTBOUND_ALLOW_LOOPBACK` | `false` | `true` lets them reach the console's own loopback |
 
 ## How it is built
 
@@ -175,7 +153,7 @@ backup holds everything.
 src/app/(app)/      one folder per page
 src/app/api/        route handlers
 src/components/     interface
-src/lib/ops/        alerts, escalation, changes, runbooks, services
+src/lib/ops/        tasks, runbook templates, search, outgoing requests
 src/lib/knowledge/  notes, documents, tables, files
 src/lib/sections.ts the sections that can be switched on and off
 src/lib/dictionary/ texts in three languages
@@ -198,15 +176,14 @@ text is no longer used.
 ### Look
 
 Neutral graphite and one accent taken from the green of northern light. The mark is a falcon whose three
-feathers are the steps of a runbook. Unbounded for page titles, Onest for text, JetBrains Mono for
-figures and code; all three carry Cyrillic. Colour is reserved for state. The light itself is a WebGL scene of about a thousand thin lines on the sign-in
-page and above the overview; three.js is loaded after the page and only there. It draws a single frame
+feathers are the steps of a runbook. IBM Plex Sans for text, IBM Plex Mono for figures and code; both
+carry Cyrillic. Colour is reserved for state. The light itself is a WebGL scene of folded curtains on
+the sign-in page and above the overview; three.js is loaded after the page and only there. It draws a single frame
 under `prefers-reduced-motion`, lowers its resolution or stops on slow machines, and can be calmed or
 switched off for the workspace or for one person. Dark is the default; light and "like the system" are
 in *My settings*.
 
-Keyboard: `Ctrl K` or `/` searches. `Shift` with D, T, N, R, X, I opens the overview, tasks, notes,
-runbooks, tables and a new incident.
+Keyboard: `Ctrl K` or `/` searches. `Shift` with D, T, N or R opens the overview, tasks, notes or runbooks.
 
 ## Licence
 

@@ -1,7 +1,7 @@
 /**
  * Minimal, dependency-free Markdown renderer.
  * Everything is HTML-escaped *before* markup is applied, so untrusted
- * runbook content can never inject markup into the incident console.
+ * runbook content can never inject markup into the console.
  */
 
 function escapeHtml(input: string) {

@@ -6,9 +6,16 @@ import type { RoleKey } from "@/lib/rbac";
  * and the bot. Switching a section off hides it, it never deletes anything.
  */
 export const SECTION_GROUPS = {
-  work: ["tasks", "notes", "reminders"],
-  knowledge: ["runbooks", "documents", "sheets", "files"],
-  operations: ["services", "incidents", "alerts", "changes", "reports"],
+  work: ["tasks", "reminders"],
+  knowledge: ["runbooks", "documents", "notes", "sheets", "files"],
+} as const;
+
+/**
+ * Sections without a line of their own in the menu: they are tabs of a bigger
+ * one. Access to them is still set separately.
+ */
+export const SECTION_PARENTS = {
+  reminders: "tasks",
 } as const;
 
 export type SectionGroup = keyof typeof SECTION_GROUPS;
@@ -37,6 +44,26 @@ export function openSections(access: SectionAccess, role: string): SectionKey[] 
   return SECTION_KEYS.filter((key) => access[key].includes(role as RoleKey));
 }
 
+/** A tab moves up into the menu when the section it belongs to is closed for this person. */
+export function menuSections(keys: readonly SectionKey[], shown: ReadonlySet<SectionKey>): SectionKey[] {
+  const led = new Set<string>();
+  return keys.filter((key) => {
+    if (!shown.has(key)) return false;
+    const parent = (SECTION_PARENTS as Partial<Record<SectionKey, SectionKey>>)[key];
+    if (!parent) return true;
+    if (shown.has(parent) || led.has(parent)) return false;
+    led.add(parent);
+    return true;
+  });
+}
+
+/** The section and its tabs, in menu order. */
+export function sectionFamily(key: SectionKey): SectionKey[] {
+  const parents = SECTION_PARENTS as Partial<Record<SectionKey, SectionKey>>;
+  const head = parents[key] ?? key;
+  return SECTION_KEYS.filter((other) => other === head || parents[other] === head);
+}
+
 const API_SECTIONS: Record<string, SectionKey> = {
   tasks: "tasks",
   notes: "notes",
@@ -45,13 +72,9 @@ const API_SECTIONS: Record<string, SectionKey> = {
   runs: "runbooks",
   documents: "documents",
   sheets: "sheets",
-  services: "services",
-  incidents: "incidents",
-  alerts: "alerts",
-  changes: "changes",
 };
 
-/** As the router reads it: "%69ncidents" and "incidents" are the same address. */
+/** As the router reads it: "%74asks" and "tasks" are the same address. */
 function decodeSegment(segment = ""): string {
   try {
     return decodeURIComponent(segment);

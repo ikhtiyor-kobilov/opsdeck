@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Check, Loader2, Trash2 } from "lucide-react";
 import { ActionButton, DateTimeInput, ErrorNote, Field, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
-import { SectionLink } from "@/components/section-link";
 import { Time } from "@/components/time";
 import type { listReminders } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -25,7 +24,7 @@ export function NewReminder({ telegramReady }: { telegramReady: boolean }) {
       }}
     >
       <Field label={t("rem.field.title")}>
-        <input required minLength={3} maxLength={200} className="input text-[15px]" placeholder={t("rem.field.titleHint")} value={form.title} onChange={(event) => set({ title: event.target.value })} />
+        <input required minLength={3} maxLength={200} className="input text-[14px]" placeholder={t("rem.field.titleHint")} value={form.title} onChange={(event) => set({ title: event.target.value })} />
       </Field>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
         <Field label={t("rem.field.dueAt")} className="w-56">
@@ -58,7 +57,7 @@ export function NewReminder({ telegramReady }: { telegramReady: boolean }) {
   );
 }
 
-type Reminder = Awaited<ReturnType<typeof listReminders>>["open"][number];
+type Reminder = Awaited<ReturnType<typeof listReminders>>["open"]["rows"][number];
 
 export function ReminderRow({ reminder, ringing, canManage }: { reminder: Reminder; ringing: boolean; canManage: boolean }) {
   const { t } = useI18n();
@@ -67,23 +66,13 @@ export function ReminderRow({ reminder, ringing, canManage }: { reminder: Remind
   return (
     <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3", ringing && "bg-solar/15")}>
       <div className="w-32">
-        <Time value={due} style="relative" className={cn("block text-[14.5px] font-semibold leading-tight", ringing && "text-danger")} />
+        <Time value={due} style="relative" className={cn("block text-[14px] font-semibold leading-tight", ringing && "text-danger")} />
         <Time value={due} className="text-[13px] text-muted" />
       </div>
       <div className="min-w-0 flex-1 basis-60">
-        <p className="text-[15px] font-medium">{reminder.title}</p>
+        <p className="text-[14px] font-medium">{reminder.title}</p>
         {reminder.notes ? <p className="whitespace-pre-line text-[14px] text-muted">{reminder.notes}</p> : null}
-        <p className="text-[13px] text-muted">
-          {t(`rem.channel.${reminder.channelId}`)}
-          {reminder.incidentId ? (
-            <>
-              {", "}
-              <SectionLink href={`/incidents/${reminder.incidentId}`} className="link">
-                {reminder.incidentRef}
-              </SectionLink>
-            </>
-          ) : null}
-        </p>
+        <p className="text-[13px] text-muted">{t(`rem.channel.${reminder.channelId}`)}</p>
       </div>
       {canManage ? (
         <div className="flex items-start gap-1.5">

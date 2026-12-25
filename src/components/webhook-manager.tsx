@@ -16,21 +16,21 @@ const VERIFY = `expected = "sha256=" + hmac_sha256(secret, raw_body).hex()
 if not constant_time_equal(expected, headers["x-opscraft-signature"]):
     reject()
 
-# x-opscraft-event     incident.created, alert.firing, ...
+# x-opscraft-event     runbook.published
 # x-opscraft-delivery  unique id, use it to drop repeated deliveries`;
 
 function HookForm({ hook, events, onDone }: { hook: Hook | null; events: string[]; onDone: () => void }) {
   const { t } = useI18n();
   const { run, pending, error, setError } = useAction();
   const [secret, setSecret] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: hook?.name ?? "", url: hook?.url ?? "", events: hook?.events ?? ["incident.created", "incident.resolved"], active: hook?.active ?? true });
+  const [form, setForm] = useState({ name: hook?.name ?? "", url: hook?.url ?? "", events: hook?.events ?? events, active: hook?.active ?? true });
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
 
   if (secret) {
     return (
       <div className="space-y-4 p-5">
         <SecretOnce label={t("wh.secret")} value={secret} />
-        <p className="text-[15px]">{t("wh.verifyHint")}</p>
+        <p className="text-[14px]">{t("wh.verifyHint")}</p>
         <CodeBlock>{VERIFY}</CodeBlock>
         <button type="button" className="btn btn-primary" onClick={onDone}>
           {t("common.close")}
@@ -106,12 +106,12 @@ export function WebhookManager({ hooks, events }: { hooks: Hook[]; events: strin
         {hooks.map((hook) => (
           <li key={hook.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
             <div className="min-w-0 flex-1 basis-60">
-              <p className="text-[15.5px] font-medium">
+              <p className="text-[14px] font-medium">
                 {hook.name}
                 {hook.active ? null : <span className="ml-2 text-[13px] font-normal text-muted">{t("common.off")}</span>}
               </p>
-              <p className="truncate text-[13.5px] text-muted">{hook.url}</p>
-              <p className="text-[13.5px] text-muted">{hook.events.map((name) => t(`wh.event.${name}`)).join(", ")}</p>
+              <p className="truncate text-[13px] text-muted">{hook.url}</p>
+              <p className="text-[13px] text-muted">{hook.events.map((name) => t(`wh.event.${name}`)).join(", ")}</p>
             </div>
             <p className={cn("text-[14px]", hook.lastError ? "text-danger" : "text-muted")}>
               {hook.lastDeliveryAt ? (

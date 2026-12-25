@@ -52,8 +52,8 @@ export function ProfileTotp({ enabled }: { enabled: boolean }) {
   if (codes) {
     return (
       <div className="space-y-3 p-4">
-        <p className="max-w-[62ch] text-[14.5px]">{t("2fa.codesHint")}</p>
-        <ul className="grid max-w-md grid-cols-2 gap-x-6 gap-y-1 rounded-control border-2 border-solar bg-solar/12 p-3.5 font-mono text-[15px]">
+        <p className="max-w-[62ch] text-[14px]">{t("2fa.codesHint")}</p>
+        <ul className="grid max-w-md grid-cols-2 gap-x-6 gap-y-1 rounded-control border-2 border-solar bg-solar/12 p-3.5 font-mono text-[14px]">
           {codes.map((code) => (
             <li key={code}>{code}</li>
           ))}
@@ -87,7 +87,7 @@ export function ProfileTotp({ enabled }: { enabled: boolean }) {
       >
         <QrCode value={setup.uri} label={t("2fa.qr")} />
         <div className="min-w-0 flex-1 basis-72 space-y-4">
-          <p className="text-[14.5px]">{t("2fa.scan")}</p>
+          <p className="text-[14px]">{t("2fa.scan")}</p>
           <div>
             <p className="label">{t("2fa.manual")}</p>
             <div className="mt-1 flex items-center gap-2">
@@ -96,7 +96,7 @@ export function ProfileTotp({ enabled }: { enabled: boolean }) {
             </div>
           </div>
           <Field label={t("2fa.enterCode")}>
-            <input required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} className="input figure w-40 text-[19px]" value={value} onChange={(event) => setValue(event.target.value.replace(/\D/g, ""))} />
+            <input required autoFocus inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} className="input figure w-40 text-[20px]" value={value} onChange={(event) => setValue(event.target.value.replace(/\D/g, ""))} />
           </Field>
           <ErrorNote>{error}</ErrorNote>
           <div className="flex gap-2">
@@ -138,7 +138,7 @@ export function ProfileTotp({ enabled }: { enabled: boolean }) {
           });
         }}
       >
-        <p className="text-[14.5px]">{t(asking === "disable" ? "2fa.disableHint" : "2fa.regenerateHint")}</p>
+        <p className="text-[14px]">{t(asking === "disable" ? "2fa.disableHint" : "2fa.regenerateHint")}</p>
         <Field label={t("pw.current")}>
           <input required autoFocus type="password" autoComplete="current-password" className="input" value={value} onChange={(event) => setValue(event.target.value)} />
         </Field>

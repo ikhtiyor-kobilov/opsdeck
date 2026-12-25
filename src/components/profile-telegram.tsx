@@ -14,12 +14,12 @@ export function ProfileTelegram({ linked, enabled, botConfigured }: { linked: bo
   const { run, pending, error } = useAction();
   const [pairing, setPairing] = useState<{ code: string; expiresAt: string; link: string | null } | null>(null);
 
-  if (!botConfigured && !linked) return <p className="p-4 text-[14.5px] text-muted">{t("pr.tgNoBot")}</p>;
+  if (!botConfigured && !linked) return <p className="p-4 text-[14px] text-muted">{t("pr.tgNoBot")}</p>;
 
   if (linked) {
     return (
       <div className="space-y-3 p-4">
-        <p className="text-[14.5px]">{t(enabled ? "pr.tgOn" : "pr.tgMuted")}</p>
+        <p className="text-[14px]">{t(enabled ? "pr.tgOn" : "pr.tgMuted")}</p>
         <div className="flex flex-wrap items-start gap-2">
           <ActionButton url={URL} body={{ action: "test" }} toast={t("tgs.testSent")}>
             {t("tgs.test")}
@@ -39,7 +39,7 @@ export function ProfileTelegram({ linked, enabled, botConfigured }: { linked: bo
     <div className="space-y-3 p-4">
       {pairing ? (
         <>
-          <p className="text-[14.5px]">{t("pr.tgSend")}</p>
+          <p className="text-[14px]">{t("pr.tgSend")}</p>
           <div className="flex flex-wrap items-center gap-2">
             <code className="rounded-control bg-surface-2 px-3 py-1.5 font-mono text-[16px]">/start {pairing.code}</code>
             <CopyButton text={`/start ${pairing.code}`} />
@@ -49,7 +49,7 @@ export function ProfileTelegram({ linked, enabled, botConfigured }: { linked: bo
               </a>
             ) : null}
           </div>
-          <p className="text-[13.5px] text-muted">
+          <p className="text-[13px] text-muted">
             {t("pr.tgUntil")} <Time value={pairing.expiresAt} style="time" />
           </p>
         </>

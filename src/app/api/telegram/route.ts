@@ -5,11 +5,10 @@ import {
   deleteWebhook,
   getBotInfo,
   getWebhookInfo,
-  sendTelegramMessage,
   setBotCommands,
   setWebhook,
+  telegramAudienceCount,
 } from "@/lib/telegram";
-import { telegramAudienceCount } from "@/lib/scheduler";
 import { newToken } from "@/lib/security";
 import { z } from "zod";
 
@@ -20,10 +19,7 @@ export const GET = withPermission("integrations:manage", async () => {
   const token = appSettings.telegram.botToken;
 
   const flags = {
-    alertOnDeclare: appSettings.telegram.alertOnDeclare,
-    alertOnResolve: appSettings.telegram.alertOnResolve,
     alertOnReminders: appSettings.telegram.alertOnReminders,
-    alertOnEscalation: appSettings.telegram.alertOnEscalation,
     alertOnTasks: appSettings.telegram.alertOnTasks,
   };
 
@@ -34,9 +30,7 @@ export const GET = withPermission("integrations:manage", async () => {
       webhook: null,
       audience: 0,
       polling: appSettings.telegram.pollingEnabled,
-      defaultChatId: appSettings.telegram.defaultChatId,
       flags,
-      slaSev1Minutes: appSettings.slaSev1Minutes,
     });
   }
 
@@ -51,9 +45,7 @@ export const GET = withPermission("integrations:manage", async () => {
     webhookError: webhook.ok ? null : webhook.error,
     audience,
     polling: appSettings.telegram.pollingEnabled,
-    defaultChatId: appSettings.telegram.defaultChatId,
     flags,
-    slaSev1Minutes: appSettings.slaSev1Minutes,
   });
 });
 
@@ -61,7 +53,7 @@ export const POST = withPermission("integrations:manage", async ({ user, request
   const input = await readBody(
     request,
     z.object({
-      action: z.enum(["set-webhook", "delete-webhook", "test"]),
+      action: z.enum(["set-webhook", "delete-webhook"]),
       url: z.string().url().optional(),
     }),
   );
@@ -91,24 +83,7 @@ export const POST = withPermission("integrations:manage", async ({ user, request
     return json({ ok: true });
   }
 
-  if (input.action === "delete-webhook") {
-    const result = await deleteWebhook(token);
-    await updateSettings({ telegram: { ...appSettings.telegram, webhookSecret: "", pollingEnabled: true } });
-    return json(result.ok ? { ok: true } : { error: result.error }, result.ok ? 200 : 422);
-  }
-
-  // test delivery to the default chat
-  const result = await sendTelegramMessage(
-    appSettings.telegram.defaultChatId,
-    "<b>OpsCraft</b>\nTest: Telegram ✓",
-  );
-  await logActivity({
-    actorId: user.id,
-    actorName: user.name,
-    verb: "tested",
-    entity: "settings",
-    entityId: null,
-    summary: result.ok ? "sent a Telegram test message" : `Telegram test failed: ${result.error}`,
-  });
+  const result = await deleteWebhook(token);
+  await updateSettings({ telegram: { ...appSettings.telegram, webhookSecret: "", pollingEnabled: true } });
   return json(result.ok ? { ok: true } : { error: result.error }, result.ok ? 200 : 422);
 });

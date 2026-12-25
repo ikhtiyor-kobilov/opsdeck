@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { Download } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
 import { NewTask, TaskBoard } from "@/components/task-manager";
+import { SectionTabs } from "@/components/section-tabs";
 import { PageHeader } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
-import { TASK_KINDS } from "@/lib/ops/options";
-import { listMemberOptions, listTasks } from "@/lib/ops/queries";
+import { TASK_KINDS, TASK_STATUSES } from "@/lib/ops/options";
+import { listBoard, listMemberOptions, listTasks } from "@/lib/ops/queries";
+import { pageOf } from "@/lib/paging";
 import { canWrite } from "@/lib/rbac";
 import { isId } from "@/lib/utils";
 
@@ -15,15 +17,15 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.tasks") };
 }
 
-const WEEK = 7 * 86_400_000;
-
-export default async function TasksPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; assignee?: string; open?: string; new?: string }> }) {
+export default async function TasksPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; assignee?: string; open?: string; new?: string } & Partial<Record<(typeof TASK_STATUSES)[number], string>>> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("tasks")]);
-  const { open, new: create, ...filter } = params;
+  const { open, q, kind, assignee } = params;
+  const filter = { q, kind, assignee };
   const openId = isId(Number(open)) ? Number(open) : null;
-  const [listed, members] = await Promise.all([listTasks({ ...filter, doneSince: new Date(new Date().getTime() - WEEK) }), listMemberOptions()]);
-  // A linked task opens even if the filters or its age keep it off the board.
-  const linked = openId && !listed.some((task) => task.id === openId) ? await listTasks({ id: openId }) : [];
+  const steps = Object.fromEntries(TASK_STATUSES.map((status) => [status, pageOf(params[status])]));
+  const [board, members] = await Promise.all([listBoard(filter, steps), listMemberOptions()]);
+  // A linked task opens even if the filters or a long column keep it off the board.
+  const linked = openId && !board.tasks.some((task) => task.id === openId) ? (await listTasks({ id: openId })).rows : [];
   const canManage = canWrite(user, "task:manage");
   const query = new URLSearchParams(Object.entries(filter).filter(([, value]) => value) as [string, string][]);
 
@@ -36,13 +38,14 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
             <a href={`/api/export/tasks?${query}`} className="btn btn-ghost" download>
               <Download size={16} /> CSV
             </a>
-            {canManage ? <NewTask members={members} startOpen={create === "1"} /> : null}
+            {canManage ? <NewTask members={members} /> : null}
           </>
         }
       />
+      <SectionTabs section="tasks" />
       <FilterBar
         placeholder={t("tk.search")}
-        ignore={["open", "new"]}
+        ignore={["open", "new", ...TASK_STATUSES]}
         filters={[
           { key: "kind", label: t("tk.kind"), options: [{ value: "all", label: t("tk.allKinds") }, ...TASK_KINDS.map((value) => ({ value, label: t(`tk.kind.${value}`) }))] },
           {
@@ -52,7 +55,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
           },
         ]}
       />
-      <TaskBoard key={openId ?? 0} tasks={listed} linked={linked[0] ?? null} openId={openId} members={members} canManage={canManage} />
+      <TaskBoard key={openId ?? 0} tasks={board.tasks} totals={board.totals} linked={linked[0] ?? null} openId={openId} members={members} canManage={canManage} />
     </div>
   );
 }

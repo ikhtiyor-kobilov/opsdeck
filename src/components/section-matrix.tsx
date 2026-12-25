@@ -29,19 +29,12 @@ export function SectionMatrix({ access }: { access: SectionAccess }) {
       if (!ok) setState(before);
     });
   };
-  const only = (groups: SectionGroup[]) => {
-    const chosen = groups.flatMap((group) => [...SECTION_GROUPS[group]]) as SectionKey[];
-    save(Object.fromEntries(SECTION_KEYS.map((key) => [key, chosen.includes(key) ? (state[key].length > 0 ? state[key] : [...SECTION_ROLES]) : []])) as unknown as SectionAccess);
-  };
+  const openAll = () => save(Object.fromEntries(SECTION_KEYS.map((key) => [key, state[key].length > 0 ? state[key] : [...SECTION_ROLES]])) as unknown as SectionAccess);
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
-        <span className="mr-1 text-[14px] text-muted">{t("adm.preset")}</span>
-        <button type="button" disabled={pending} className="btn btn-ghost btn-sm" onClick={() => only(["work", "knowledge", "operations"])}>
+        <button type="button" disabled={pending} className="btn btn-ghost btn-sm" onClick={openAll}>
           {t("adm.preset.all")}
-        </button>
-        <button type="button" disabled={pending} className="btn btn-ghost btn-sm" onClick={() => only(["work", "knowledge"])}>
-          {t("adm.preset.desk")}
         </button>
       </div>
       <ErrorNote className="m-3">{error}</ErrorNote>
@@ -74,7 +67,7 @@ export function SectionMatrix({ access }: { access: SectionAccess }) {
                       <span className={cn("flex items-start gap-3", !on && "text-muted")}>
                         <SectionIcon section={key} size={19} />
                         <span>
-                          <span className="block text-[15px] font-medium">{t(`nav.${key}`)}</span>
+                          <span className="block text-[14px] font-medium">{t(`nav.${key}`)}</span>
                           <span className="block text-[13px] text-muted">{t(`sec.${key}`)}</span>
                         </span>
                       </span>

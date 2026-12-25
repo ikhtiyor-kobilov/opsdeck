@@ -51,10 +51,10 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
   };
 
   return (
-    <div className="relative isolate grid min-h-dvh lg:grid-cols-[minmax(420px,34vw)_minmax(0,1fr)]">
+    <div className="relative isolate grid min-h-dvh lg:grid-cols-[480px_minmax(0,1fr)]">
       <main className="flex flex-col justify-between gap-10 px-6 py-7 sm:px-12 lg:border-r lg:border-line lg:py-9">
         <Brand size={30} name={workspaceName} />
-        <form onSubmit={submit} className="w-full max-w-[360px] space-y-4 max-lg:mx-auto">
+        <form onSubmit={submit} className="w-full space-y-4 max-lg:mx-auto max-lg:max-w-[384px]">
           <h1 className="mb-6 text-[21px]">{t(challenge ? "login.secondStep" : "login.title")}</h1>
           {challenge ? (
             <>
@@ -106,7 +106,7 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
               </button>
             </div>
           ) : (
-            <p className="text-[13.5px] text-muted">{t("login.forgot")}</p>
+            <p className="text-[13px] text-muted">{t("login.forgot")}</p>
           )}
         </form>
         <div className="-mx-2 flex gap-1" role="group" aria-label={t("common.language")}>
@@ -119,9 +119,9 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
       </main>
       <aside className="login-sky">
         <AuroraScene variant="login" effects={effects} />
-        <div className="absolute bottom-0 left-0 max-w-[620px] space-y-3 p-12 max-lg:hidden xl:p-16">
-          <p className="text-balance font-display text-[clamp(20px,1.8vw,27px)] font-medium leading-[1.35] tracking-[-0.03em]">{t("login.hero")}</p>
-          <p className="text-[15px] text-muted">{t("login.heroHint")}</p>
+        <div className="absolute bottom-0 left-0 max-w-[620px] space-y-3 px-12 pb-9 max-lg:hidden">
+          <p className="text-balance text-[clamp(20px,1.8vw,27px)] font-medium leading-[1.35] [font-stretch:88%]">{t("login.hero")}</p>
+          <p className="text-[14px] text-muted">{t("login.heroHint")}</p>
         </div>
       </aside>
     </div>

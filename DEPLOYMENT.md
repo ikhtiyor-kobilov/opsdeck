@@ -41,8 +41,7 @@ On a database you can throw away, check the whole system end to end:
 node scripts/smoke.mjs http://localhost:3000 <email> <password> --full
 ```
 
-Without `--full` the script cleans up after itself, apart from one resolved alert, one resolved SEV4
-incident and one cancelled change, which the system keeps on purpose.
+Without `--full` the script cleans up after itself.
 
 ## 4. Backups
 
@@ -72,6 +71,46 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 Migrations run when the container starts, each file in its own transaction. If one fails the container
 does not start and the database stays at the last good step. There are no down migrations: to go back,
 restore the dump and start the old version.
+
+**From 3.0 to 4.0:** the console now holds tasks, reminders, runbooks, documents, notes, tables and files.
+Services, incidents, alerts, on-call, monitoring, SLOs, changes, deployments, inventory, backup tracking,
+reports and the public status page are gone.
+
+> Before you upgrade, make sure nothing depends on OpsCraft for paging. Alertmanager, Grafana, Zabbix and
+> cron jobs that report to `/api/ingest` or `/api/ping` get 404 from now on, and nobody is told. Point them
+> somewhere else first.
+
+- Take a backup, and stop every old container before the new one starts: version 3 does not run on the new
+  schema.
+- Nothing is dropped. Migration `0014` moves the tables into a schema called `retired_ops`, where they stay
+  readable with `psql` and stay in the backup. Links to them from tasks, runbooks, runs and reminders are in
+  `retired_ops.task_links`, `runbook_links`, `run_links` and `reminder_links`. Audit entries and
+  notifications about them move along. Once you are sure: `DROP SCHEMA retired_ops CASCADE;`
+- The archive can hold addresses, tokens and incident files. Treat it like the rest of the database.
+- The database user needs `CREATE` on the database, as for 2.0.
+- Notes, tables and files have their own lines in the menu again. Their addresses stay the same.
+- A runbook that belonged to a service gets the service's short name as a tag.
+- Webhooks send `runbook.published` only. One that listened to nothing else is kept and switched off; its old
+  events are in `retired_ops.webhook_events`.
+- `STATUS_PAGE_PUBLIC` is no longer read. Remove it from `.env`.
+- Metrics about alerts, incidents, monitors and services are gone. Load the new
+  `monitoring/prometheus-alerts.yml`; a stuck scheduler now shows as `opscraft_reminders_late`.
+- **Going back:** stop the app, restore the dump made before the upgrade, then run
+  `DROP SCHEMA IF EXISTS retired_ops CASCADE;` and start version 3. The dump holds all of that data in its old
+  place, and without that command a later upgrade would stop at the existing schema.
+
+**From 2.1 to 3.0:**
+
+- Migration `0013` only adds tables and columns. Nothing is moved or deleted, and version 2.1 still
+  runs on the new schema.
+- New sections are on for everybody. Check *Control panel, Sections* after the upgrade.
+- Reminders are now a tab of Tasks. Notes, tables and files are tabs of Documents. Addresses and data
+  stay the same.
+- The state of a service is worked out from incidents, monitors and alerts. The state set by hand still
+  counts, but it can only make the result worse.
+- Webhooks no longer reach loopback (`127.0.0.0/8`), link-local and cloud metadata addresses. If a
+  receiver runs inside the same container, set `OUTBOUND_ALLOW_LOOPBACK=true`.
+- The on-call rotas of version 1 stay in the schema `retired`. They are not copied into the new section.
 
 **From 2.0 (OpsDeckBook) to 2.1 (OpsCraft):** the name changed everywhere, so the containers, the volume
 and the database get new names, and the data is carried over with a dump.
@@ -134,8 +173,7 @@ Logs are one JSON object per line on standard output. `LOG_LEVEL=debug` shows mo
 ## 7. Telegram
 
 1. @BotFather, `/newbot`, copy the token.
-2. *Control panel, Integrations*: save the token. For a team channel, add the bot to it as an
-   administrator and enter the channel, then send a test message.
+2. *Control panel, Integrations*: save the token.
 3. Everybody opens *My settings, Telegram*, presses the link and starts the bot.
 
 The container needs outgoing HTTPS to `api.telegram.org` and nothing incoming. If a proxy or a
@@ -145,17 +183,15 @@ self-hosted Bot API server stands in between, set `TELEGRAM_API_BASE`.
 
 - [ ] Sections nobody needs are switched off.
 - [ ] Everybody signs in with their own account, administrators use two-step sign-in.
-- [ ] Everybody who should get alerts has linked Telegram and received a test message.
-- [ ] Each alert source has delivered a test alert and somebody has acknowledged it.
-- [ ] An alert left alone has reached the second step of the escalation.
-- [ ] A backup has been restored on another machine.
+- [ ] Everybody who wants reminders on the phone has linked Telegram and received a test message.
+- [ ] A backup of OpsCraft itself has been restored on another machine.
 
 ## Limits
 
 | | |
 | --- | --- |
 | No SSO | Accounts are local, with optional two-step sign-in |
-| No email or phone calls | Alerts go through Telegram and the open console. Use a webhook for anything else |
+| No email | Messages go through Telegram and the open console. Use a webhook for anything else |
 | Password reset | An administrator gives a temporary password |
 | Retention | The audit trail is kept 180 days, read notifications 90. Export the trail to CSV for longer |
 | Audit texts | Stored in English, whatever the language of the interface |

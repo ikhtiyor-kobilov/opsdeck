@@ -1,15 +1,16 @@
-import { and, asc, desc, eq, getTableColumns, ilike, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, getTableColumns, ilike, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { documentRevisions, documents, files, sheetRows, sheets } from "@/db/schema";
 import { visibleTo } from "@/lib/knowledge/access";
 import { PAPER_KINDS, type PaperKind } from "@/lib/knowledge/options";
+import { paged, type Slice } from "@/lib/paging";
 import { isId } from "@/lib/utils";
 
 const like = (text: string) => `%${text.trim().replace(/[\\%_]/g, "\\$&")}%`;
 
 /* ------------------------------------------------------ notes, documents */
 
-type TextFilter = { q?: string; tag?: string; mine?: boolean; limit?: number };
+type TextFilter = { q?: string; tag?: string; mine?: boolean };
 
 function textFilters(userId: number, { q, tag, mine }: TextFilter): SQL[] {
   const filters: SQL[] = [visibleTo(documents, userId)];
@@ -19,8 +20,9 @@ function textFilters(userId: number, { q, tag, mine }: TextFilter): SQL[] {
   return filters;
 }
 
-export async function listNotes(userId: number, filter: TextFilter = {}) {
-  return db
+export async function listNotes(userId: number, filter: TextFilter = {}, slice: Slice = {}) {
+  const where = and(eq(documents.kind, "note"), ...textFilters(userId, filter));
+  return paged(slice, db.select({ total: count() }).from(documents).where(where), (limit, offset) => db
     .select({
       id: documents.id,
       title: documents.title,
@@ -34,15 +36,26 @@ export async function listNotes(userId: number, filter: TextFilter = {}) {
       updatedAt: documents.updatedAt,
     })
     .from(documents)
-    .where(and(eq(documents.kind, "note"), ...textFilters(userId, filter)))
-    .orderBy(desc(documents.pinned), desc(documents.updatedAt))
-    .limit(filter.limit ?? 200);
+    .where(where)
+    .orderBy(desc(documents.pinned), desc(documents.updatedAt), desc(documents.id))
+    .limit(limit)
+    .offset(offset));
 }
-export type NoteCard = Awaited<ReturnType<typeof listNotes>>[number];
+export type NoteCard = Awaited<ReturnType<typeof listNotes>>["rows"][number];
 
-export async function listPapers(userId: number, filter: TextFilter & { kind?: string; folder?: string } = {}) {
+/** Every tag on the notes this person can see, not only on the page they are looking at. */
+export async function listNoteTags(userId: number): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ tag: sql<string>`unnest(${documents.tags})` })
+    .from(documents)
+    .where(and(eq(documents.kind, "note"), visibleTo(documents, userId)));
+  return rows.map((row) => row.tag).sort();
+}
+
+export async function listPapers(userId: number, filter: TextFilter & { kind?: string; folder?: string } = {}, slice: Slice = {}) {
   const kind = PAPER_KINDS.find((value) => value === filter.kind);
-  return db
+  const where = and(kind ? eq(documents.kind, kind) : ne(documents.kind, "note"), filter.folder ? eq(documents.folder, filter.folder) : undefined, ...textFilters(userId, filter));
+  return paged(slice, db.select({ total: count() }).from(documents).where(where), (limit, offset) => db
     .select({
       id: documents.id,
       kind: sql<PaperKind>`${documents.kind}`,
@@ -56,9 +69,10 @@ export async function listPapers(userId: number, filter: TextFilter & { kind?: s
       updatedAt: documents.updatedAt,
     })
     .from(documents)
-    .where(and(kind ? eq(documents.kind, kind) : ne(documents.kind, "note"), filter.folder ? eq(documents.folder, filter.folder) : undefined, ...textFilters(userId, filter)))
-    .orderBy(desc(documents.pinned), desc(documents.updatedAt))
-    .limit(filter.limit ?? 300);
+    .where(where)
+    .orderBy(desc(documents.pinned), desc(documents.updatedAt), desc(documents.id))
+    .limit(limit)
+    .offset(offset));
 }
 
 export async function listFolders(userId: number): Promise<string[]> {
@@ -101,16 +115,18 @@ export async function getRevision(documentId: number, version: number) {
 
 /* ---------------------------------------------------------------- tables */
 
-export async function listSheets(userId: number, filter: { q?: string; limit?: number } = {}) {
-  return db
+export async function listSheets(userId: number, filter: { q?: string } = {}, slice: Slice = {}) {
+  const where = and(visibleTo(sheets, userId), filter.q?.trim() ? or(ilike(sheets.title, like(filter.q)), ilike(sheets.description, like(filter.q))) : undefined);
+  return paged(slice, db.select({ total: count() }).from(sheets).where(where), (limit, offset) => db
     .select({
       ...getTableColumns(sheets),
       rowCount: sql<number>`(select count(*)::int from ${sheetRows} where ${sheetRows.sheetId} = ${sheets}.id)`,
     })
     .from(sheets)
-    .where(and(visibleTo(sheets, userId), filter.q?.trim() ? or(ilike(sheets.title, like(filter.q)), ilike(sheets.description, like(filter.q))) : undefined))
-    .orderBy(desc(sheets.updatedAt))
-    .limit(filter.limit ?? 200);
+    .where(where)
+    .orderBy(desc(sheets.updatedAt), desc(sheets.id))
+    .limit(limit)
+    .offset(offset));
 }
 
 export async function getSheet(id: number) {
@@ -127,12 +143,13 @@ export async function listSheetRows(sheetId: number) {
 
 const { data: _bytes, ...fileFacts } = getTableColumns(files);
 
-export async function listFiles(filter: { q?: string; type?: string; limit?: number } = {}) {
+export async function listFiles(filter: { q?: string; type?: string } = {}, slice: Slice = {}) {
   const filters: SQL[] = [eq(files.listed, true)];
   if (filter.q?.trim()) filters.push(ilike(files.name, like(filter.q)));
   if (filter.type === "image") filters.push(ilike(files.mimeType, "image/%"));
   if (filter.type === "other") filters.push(sql`${files.mimeType} not ilike 'image/%'`);
-  return db.select(fileFacts).from(files).where(and(...filters)).orderBy(desc(files.createdAt)).limit(filter.limit ?? 300);
+  const where = and(...filters);
+  return paged(slice, db.select({ total: count() }).from(files).where(where), (limit, offset) => db.select(fileFacts).from(files).where(where).orderBy(desc(files.createdAt), desc(files.id)).limit(limit).offset(offset));
 }
 
 export async function getFile(key: string) {

@@ -1,41 +1,18 @@
-import { and, desc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { TRACKS } from "@/lib/ops/options";
+import { paged, type Slice } from "@/lib/paging";
 import { like, oneOf } from "@/lib/sql";
-import {
-  activityLog,
-  incidentAttachments,
-  incidentSeverityEnum,
-  incidentStatusEnum,
-  runbookStatusEnum,
-  incidentLinks,
-  incidentUpdates,
-  incidents,
-  reminders,
-  runbookRevisions,
-  runbooks,
-  runs,
-  services,
-  users,
-} from "@/db/schema";
-
-const incidentCard = {
-  id: incidents.id,
-  ref: incidents.ref,
-  title: incidents.title,
-  severity: incidents.severity,
-  status: incidents.status,
-};
-
-export const OPEN_STATUSES = ["open", "investigating", "identified", "monitoring"] as const;
+import { activityLog, reminders, runbookRevisions, runbookStatusEnum, runbooks, runs, users } from "@/db/schema";
 
 export async function listRunbooks(params: {
   q?: string;
-  service?: string;
   status?: string;
   tag?: string;
   track?: string;
-}) {
+  /** One category after another, so that a category is not spread over every page. */
+  byCategory?: boolean;
+}, slice: Slice = {}) {
   const filters = [];
   const track = oneOf(params.track, TRACKS);
   if (track) filters.push(eq(runbooks.track, track));
@@ -45,14 +22,12 @@ export async function listRunbooks(params: {
   }
   const status = oneOf(params.status, runbookStatusEnum.enumValues);
   if (status) filters.push(eq(runbooks.status, status));
-  if (params.service && params.service !== "all") {
-    filters.push(eq(services.slug, params.service));
-  }
   if (params.tag) {
     filters.push(sql`${params.tag} = any(${runbooks.tags})`);
   }
 
-  return db
+  const where = filters.length ? and(...filters) : undefined;
+  return paged(slice, db.select({ total: count() }).from(runbooks).where(where), (limit, offset) => db
     .select({
       id: runbooks.id,
       slug: runbooks.slug,
@@ -67,36 +42,30 @@ export async function listRunbooks(params: {
       runCount: runbooks.runCount,
       lastRunAt: runbooks.lastRunAt,
       updatedAt: runbooks.updatedAt,
-      serviceName: services.name,
-      serviceSlug: services.slug,
       authorName: users.name,
     })
     .from(runbooks)
-    .leftJoin(services, eq(services.id, runbooks.serviceId))
     .leftJoin(users, eq(users.id, runbooks.authorId))
-    .where(filters.length ? and(...filters) : undefined)
-    .orderBy(desc(runbooks.updatedAt))
-    .limit(100);
+    .where(where)
+    .orderBy(...(params.byCategory ? [asc(runbooks.category)] : []), desc(runbooks.updatedAt), desc(runbooks.id))
+    .limit(limit)
+    .offset(offset));
 }
 
 export async function getRunbook(slug: string) {
   const rows = await db
     .select({
       runbook: runbooks,
-      serviceName: services.name,
-      serviceSlug: services.slug,
-      serviceTier: services.tier,
       authorName: users.name,
     })
     .from(runbooks)
-    .leftJoin(services, eq(services.id, runbooks.serviceId))
     .leftJoin(users, eq(users.id, runbooks.authorId))
     .where(eq(runbooks.slug, slug))
     .limit(1);
   const row = rows[0];
   if (!row) return null;
 
-  const [revisions, runHistory, relatedIncidents] = await Promise.all([
+  const [revisions, runHistory] = await Promise.all([
     db
       .select()
       .from(runbookRevisions)
@@ -116,193 +85,9 @@ export async function getRunbook(slug: string) {
       .where(eq(runs.runbookId, row.runbook.id))
       .orderBy(desc(runs.startedAt))
       .limit(5),
-    db
-      .select({
-        id: incidents.id,
-        ref: incidents.ref,
-        title: incidents.title,
-        severity: incidents.severity,
-        status: incidents.status,
-      })
-      .from(incidents)
-      .where(eq(incidents.runbookId, row.runbook.id))
-      .orderBy(desc(incidents.detectedAt))
-      .limit(5),
   ]);
 
-  return { ...row, revisions, runHistory, relatedIncidents };
-}
-
-export async function listIncidents(params: { status?: string; severity?: string; q?: string }) {
-  const filters = [];
-  if (params.status === "open") filters.push(inArray(incidents.status, [...OPEN_STATUSES]));
-  else {
-    const status = oneOf(params.status, incidentStatusEnum.enumValues);
-    if (status) filters.push(eq(incidents.status, status));
-  }
-  const severity = oneOf(params.severity, incidentSeverityEnum.enumValues);
-  if (severity) filters.push(eq(incidents.severity, severity));
-  if (params.q?.trim()) filters.push(or(ilike(incidents.title, like(params.q)), ilike(incidents.ref, like(params.q))));
-
-  return db
-    .select({
-      id: incidents.id,
-      ref: incidents.ref,
-      title: incidents.title,
-      severity: incidents.severity,
-      status: incidents.status,
-      detectedAt: incidents.detectedAt,
-      resolvedAt: incidents.resolvedAt,
-      impact: incidents.impact,
-      commanderName: users.name,
-      serviceName: services.name,
-      serviceSlug: services.slug,
-      updates: sql<number>`(select count(*) from incident_updates u where u.incident_id = ${incidents.id})`,
-    })
-    .from(incidents)
-    .leftJoin(users, eq(users.id, incidents.commanderId))
-    .leftJoin(services, eq(services.id, incidents.serviceId))
-    .where(filters.length ? and(...filters) : undefined)
-    .orderBy(desc(incidents.detectedAt))
-    .limit(100);
-}
-
-export async function getIncident(id: number) {
-  const rows = await db
-    .select({
-      incident: incidents,
-      commanderName: users.name,
-      commanderAccent: users.accent,
-      serviceName: services.name,
-      serviceSlug: services.slug,
-      runbookTitle: runbooks.title,
-      runbookSlug: runbooks.slug,
-    })
-    .from(incidents)
-    .leftJoin(users, eq(users.id, incidents.commanderId))
-    .leftJoin(services, eq(services.id, incidents.serviceId))
-    .leftJoin(runbooks, eq(runbooks.id, incidents.runbookId))
-    .where(eq(incidents.id, id))
-    .limit(1);
-  const row = rows[0];
-  if (!row) return null;
-  const [updates, activeRuns, duplicateOfRow, duplicates, linksOut, linksIn, attachments] =
-    await Promise.all([
-    db
-      .select({ ...getTableColumns(incidentUpdates), authorAccent: users.accent })
-      .from(incidentUpdates)
-      .leftJoin(users, eq(users.id, incidentUpdates.authorId))
-      .where(eq(incidentUpdates.incidentId, id))
-      .orderBy(desc(incidentUpdates.createdAt)),
-    db
-      .select({
-        id: runs.id,
-        status: runs.status,
-        steps: runs.steps,
-        startedAt: runs.startedAt,
-        startedByName: runs.startedByName,
-        runbookTitle: runbooks.title,
-        runbookSlug: runbooks.slug,
-      })
-      .from(runs)
-      .innerJoin(runbooks, eq(runbooks.id, runs.runbookId))
-      .where(and(eq(runs.incidentId, id), ne(runs.status, "aborted")))
-      .orderBy(desc(runs.startedAt))
-      .limit(3),
-    row.incident.duplicateOfId
-      ? db.select(incidentCard).from(incidents).where(eq(incidents.id, row.incident.duplicateOfId)).limit(1)
-      : Promise.resolve([]),
-    db.select(incidentCard).from(incidents).where(eq(incidents.duplicateOfId, id)),
-    db
-      .select({ linkId: incidentLinks.id, other: incidentCard })
-      .from(incidentLinks)
-      .innerJoin(incidents, eq(incidents.id, incidentLinks.linkedIncidentId))
-      .where(eq(incidentLinks.incidentId, id)),
-    db
-      .select({ linkId: incidentLinks.id, other: incidentCard })
-      .from(incidentLinks)
-      .innerJoin(incidents, eq(incidents.id, incidentLinks.incidentId))
-      .where(eq(incidentLinks.linkedIncidentId, id)),
-    db
-      .select({
-        id: incidentAttachments.id,
-        filename: incidentAttachments.filename,
-        mimeType: incidentAttachments.mimeType,
-        size: incidentAttachments.size,
-        authorName: incidentAttachments.authorName,
-        createdAt: incidentAttachments.createdAt,
-      })
-      .from(incidentAttachments)
-      .where(eq(incidentAttachments.incidentId, id))
-      .orderBy(desc(incidentAttachments.createdAt)),
-  ]);
-
-  return {
-    ...row,
-    updates,
-    activeRuns,
-    duplicateOf: duplicateOfRow[0] ?? null,
-    duplicates,
-    links: [...linksOut, ...linksIn],
-    attachments,
-  };
-}
-
-export async function listIncidentOptions(excludeId: number) {
-  return db
-    .select({ id: incidents.id, ref: incidents.ref, title: incidents.title })
-    .from(incidents)
-    .where(ne(incidents.id, excludeId))
-    .orderBy(desc(incidents.createdAt))
-    .limit(50);
-}
-
-/*
- * In a query on one table Drizzle writes a column as "id", without the table.
- * Inside a sub-select that name belongs to the inner table, so the outer row has
- * to be named in full: ${services}.id.
- */
-export async function listServicesWithHealth() {
-  return db
-    .select({
-      service: services,
-      runbookCount: sql<number>`(select count(*)::int from runbooks r where r.service_id = ${services}.id and r.status = 'published')`,
-      openIncidents: sql<number>`(select count(*)::int from incidents i where i.service_id = ${services}.id and i.status <> 'resolved')`,
-      liveAlerts: sql<number>`(select count(*)::int from alerts a where a.service_id = ${services}.id and a.status in ('firing', 'acknowledged'))`,
-    })
-    .from(services)
-    .orderBy(services.tier, services.name);
-}
-
-export async function getService(slug: string) {
-  const rows = await db
-    .select()
-    .from(services)
-    .where(eq(services.slug, slug))
-    .limit(1);
-  const service = rows[0];
-  if (!service) return null;
-  const [books, incs] = await Promise.all([
-    db
-      .select({
-        id: runbooks.id,
-        slug: runbooks.slug,
-        title: runbooks.title,
-        status: runbooks.status,
-        category: runbooks.category,
-        estimatedMinutes: runbooks.estimatedMinutes,
-      })
-      .from(runbooks)
-      .where(eq(runbooks.serviceId, service.id))
-      .orderBy(runbooks.title),
-    db
-      .select()
-      .from(incidents)
-      .where(eq(incidents.serviceId, service.id))
-      .orderBy(desc(incidents.detectedAt))
-      .limit(10),
-  ]);
-  return { service, runbooks: books, incidents: incs };
+  return { ...row, revisions, runHistory };
 }
 
 const ACTIVITY_PAGE = 100;
@@ -328,9 +113,11 @@ export async function listActivity(params: { q?: string; actor?: string; entity?
   return { rows: rows.slice(0, ACTIVITY_PAGE), next: rows.length > ACTIVITY_PAGE ? rows[ACTIVITY_PAGE - 1]!.entry.id : null };
 }
 
-export async function listReminders(userId: number) {
+export async function listReminders(userId: number, openSlice: Slice = {}, doneSlice: Slice = {}) {
+  const isOpen = and(eq(reminders.userId, userId), isNull(reminders.doneAt));
+  const isDone = and(eq(reminders.userId, userId), isNotNull(reminders.doneAt));
   const [open, done] = await Promise.all([
-    db
+    paged(openSlice, db.select({ total: count() }).from(reminders).where(isOpen), (limit, offset) => db
       .select({
         id: reminders.id,
         title: reminders.title,
@@ -339,17 +126,15 @@ export async function listReminders(userId: number) {
         channelId: reminders.channelId,
         notifiedAt: reminders.notifiedAt,
         snoozedUntil: reminders.snoozedUntil,
-        incidentId: reminders.incidentId,
-        incidentRef: incidents.ref,
         ownerName: users.name,
       })
       .from(reminders)
       .innerJoin(users, eq(users.id, reminders.userId))
-      .leftJoin(incidents, eq(incidents.id, reminders.incidentId))
-      .where(and(eq(reminders.userId, userId), isNull(reminders.doneAt)))
-      .orderBy(reminders.dueAt)
-      .limit(60),
-    db
+      .where(isOpen)
+      .orderBy(reminders.dueAt, reminders.id)
+      .limit(limit)
+      .offset(offset)),
+    paged(doneSlice, db.select({ total: count() }).from(reminders).where(isDone), (limit, offset) => db
       .select({
         id: reminders.id,
         title: reminders.title,
@@ -357,9 +142,10 @@ export async function listReminders(userId: number) {
         doneAt: reminders.doneAt,
       })
       .from(reminders)
-      .where(and(eq(reminders.userId, userId), isNotNull(reminders.doneAt)))
-      .orderBy(desc(reminders.dueAt))
-      .limit(12),
+      .where(isDone)
+      .orderBy(desc(reminders.dueAt), desc(reminders.id))
+      .limit(limit)
+      .offset(offset)),
   ]);
   return { open, done };
 }
@@ -380,21 +166,6 @@ export async function listTeam() {
     })
     .from(users)
     .orderBy(users.role, users.name);
-}
-
-export async function listServiceOptions() {
-  return db
-    .select({ id: services.id, name: services.name, slug: services.slug, tier: services.tier })
-    .from(services)
-    .orderBy(services.name);
-}
-
-export async function listRunbookOptions() {
-  return db
-    .select({ id: runbooks.id, title: runbooks.title, slug: runbooks.slug })
-    .from(runbooks)
-    .where(eq(runbooks.status, "published"))
-    .orderBy(runbooks.title);
 }
 
 export async function listRunbookCategories() {

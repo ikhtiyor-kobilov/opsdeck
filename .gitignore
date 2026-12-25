@@ -6,7 +6,7 @@ dist/
 *.tsbuildinfo
 .env
 .env.*.local
-backups/
+/backups/
 npm-debug.log*
 .DS_Store
 coverage/

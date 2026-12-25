@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 
 /** Closes a popover on Escape, on a press outside it, and when focus leaves it. */
 export function useDismiss(onClose: () => void, active: boolean) {
@@ -31,4 +32,21 @@ export function useDismiss(onClose: () => void, active: boolean) {
     };
   }, [active, onClose]);
   return ref;
+}
+
+/** A form that opens from its button or from `?new=1` in the address, which is how the menu and the palette reach it. */
+export function useNewForm() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const asked = useSearchParams().has("new");
+  const [pressed, setPressed] = useState(false);
+  return {
+    open: pressed || asked,
+    show: () => setPressed(true),
+    close: () => {
+      setPressed(false);
+      // Reloading the page must not open the form again.
+      if (asked) router.replace(pathname, { scroll: false });
+    },
+  };
 }

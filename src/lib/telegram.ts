@@ -73,7 +73,7 @@ export async function deleteWebhook(token: string) {
   return callApi<boolean>("deleteWebhook", { drop_pending_updates: false }, token);
 }
 
-export const COMMANDS = ["task", "tasks", "note", "find", "reminders", "alerts", "status", "mute", "unmute", "help"] as const;
+export const COMMANDS = ["task", "tasks", "note", "find", "reminders", "mute", "unmute", "help"] as const;
 
 /** Telegram picks the list by the language of the reader's app; the one without a code is the fallback. */
 export async function setBotCommands(token: string) {
@@ -171,7 +171,7 @@ export const sayIn = (locale: string | null | undefined): Say => {
 };
 
 /** What each kind of message is about; a closed section sends nothing either. */
-const KIND_SECTION = { alerts: "alerts", incidents: "incidents", tasks: "tasks", reminders: "reminders" } as const satisfies Record<TelegramKind, SectionKey>;
+const KIND_SECTION = { tasks: "tasks", reminders: "reminders" } as const satisfies Record<TelegramKind, SectionKey>;
 
 type Reader = Pick<User, "role" | "telegramChatId" | "telegramEnabled" | "preferences">;
 
@@ -181,29 +181,9 @@ export async function wantsTelegram(user: Reader, kind: TelegramKind): Promise<b
   return readPreferences(user.preferences).telegram[kind] && (await sectionsFor(user.role)).has(KIND_SECTION[kind]);
 }
 
-/** Every member with a linked chat, or only those who want one kind of message. */
-export async function telegramAudience(kind?: TelegramKind) {
-  const linked = await db
-    .select({ id: users.id, role: users.role, telegramChatId: users.telegramChatId, telegramEnabled: users.telegramEnabled, preferences: users.preferences, locale: users.locale })
-    .from(users)
-    .where(and(eq(users.active, true), eq(users.telegramEnabled, true), isNotNull(users.telegramChatId)));
-  const wanted = await Promise.all(linked.map((user) => !kind || wantsTelegram(user, kind)));
-  return linked.filter((_, index) => wanted[index]).map((user) => ({ id: user.id, chatId: user.telegramChatId!, locale: user.locale }));
-}
-
-/** Default chat plus every member who linked their own; each chat gets it once, in its own language. */
-export async function broadcastTelegram(kind: TelegramKind, compose: (say: Say) => string, buttons?: (say: Say) => TelegramButton[]) {
-  const { telegram } = await getSettings();
-  if (!telegram.botToken) return;
-  const chats = new Map<string, string | null>();
-  if (telegram.defaultChatId) chats.set(telegram.defaultChatId, null);
-  for (const member of await telegramAudience(kind)) chats.set(member.chatId, member.locale);
-  await Promise.all(
-    [...chats].map(([chat, locale]) => {
-      const say = sayIn(locale);
-      return sendTelegramMessage(chat, compose(say), { buttons: buttons?.(say) });
-    }),
-  );
+/** How many members have linked a chat and not muted it. */
+export async function telegramAudienceCount() {
+  return db.$count(users, and(eq(users.active, true), eq(users.telegramEnabled, true), isNotNull(users.telegramChatId)));
 }
 
 export function escapeHtml(value: string) {
@@ -213,30 +193,6 @@ export function escapeHtml(value: string) {
 /* ---------------------------------------------------------------- messages */
 
 const lines = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join("\n");
-
-export function incidentDeclaredMessage(say: Say, input: { ref: string; title: string; severity: string; commander: string; service?: string | null; impact?: string | null; url: string }) {
-  return lines(
-    `<b>${escapeHtml(input.severity.toUpperCase())} ${escapeHtml(input.ref)}</b>`,
-    `<b>${escapeHtml(input.title)}</b>`,
-    input.service && `${say("common.service")}: ${escapeHtml(input.service)}`,
-    `${say("inc.commander")}: ${escapeHtml(input.commander)}`,
-    input.impact && `${say("inc.impact")}: ${escapeHtml(input.impact)}`,
-    escapeHtml(input.url),
-  );
-}
-
-export function incidentEscalationMessage(say: Say, input: { ref: string; title: string; severity: string; openFor: string; commander?: string | null; url: string }) {
-  return lines(
-    `<b>${say("tg.stillOpen", { ref: escapeHtml(input.ref), severity: escapeHtml(input.severity.toUpperCase()), duration: escapeHtml(input.openFor) })}</b>`,
-    escapeHtml(input.title),
-    input.commander ? `${say("inc.commander")}: ${escapeHtml(input.commander)}` : say("tg.noCommander"),
-    escapeHtml(input.url),
-  );
-}
-
-export function incidentResolvedMessage(say: Say, input: { ref: string; title: string; duration: string; url: string }) {
-  return lines(`<b>${say("tg.resolved", { ref: escapeHtml(input.ref) })}</b>`, escapeHtml(input.title), say("tg.lasted", { duration: escapeHtml(input.duration) }), escapeHtml(input.url));
-}
 
 export function reminderMessage(say: Say, input: { title: string; notes?: string | null; dueAt: Date; timeZone: string; url: string }) {
   return lines(`<b>${escapeHtml(input.title)}</b>`, say("tg.reminderDue", { time: formatInZone(input.dueAt, input.timeZone) }), input.notes && escapeHtml(input.notes), escapeHtml(input.url));

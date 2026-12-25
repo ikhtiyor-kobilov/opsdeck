@@ -45,8 +45,8 @@ function CellView({ column, value }: { column: SheetColumn; value: CellValue }) 
     );
   }
   if (column.type === "select") return <span className="chip bg-surface-2 text-ink">{text}</span>;
-  if (column.type === "date") return <span className="figure text-[13.5px]">{text.split("-").reverse().join(".")}</span>;
-  if (column.type === "number") return <span className="figure ml-auto text-[13.5px]">{Number(value).toLocaleString(locale === "en" ? "en-GB" : "ru-RU", { maximumFractionDigits: 10 })}</span>;
+  if (column.type === "date") return <span className="figure text-[13px]">{text.split("-").reverse().join(".")}</span>;
+  if (column.type === "number") return <span className="figure ml-auto text-[13px]">{Number(value).toLocaleString(locale === "en" ? "en-GB" : "ru-RU", { maximumFractionDigits: 10 })}</span>;
   return <span className="truncate">{text}</span>;
 }
 
@@ -125,7 +125,7 @@ function ImageField({ value, onChange }: { value: string; onChange: (url: string
           <img src={value} alt="" className="max-h-64 w-full rounded-control object-contain" />
         </a>
       ) : (
-        <p className="text-[13.5px] text-muted">{t("sh.imagePaste")}</p>
+        <p className="text-[13px] text-muted">{t("sh.imagePaste")}</p>
       )}
       <div className="flex gap-2">
         <button type="button" className="btn btn-ghost btn-sm" disabled={busy} onClick={() => picker.current?.click()}>

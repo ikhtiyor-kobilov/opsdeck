@@ -74,7 +74,6 @@ jobs:
           OPSCRAFT_ADMIN_PASSWORD=${OPSCRAFT_ADMIN_PASSWORD}
           METRICS_TOKEN=ci-metrics-token
           CRON_TOKEN=ci-cron-token
-          STATUS_PAGE_PUBLIC=true
           OPSCRAFT_INSECURE_COOKIES=false
           EOF
 

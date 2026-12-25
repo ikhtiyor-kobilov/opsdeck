@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Loader2 } from "lucide-react";
-import { ErrorNote, Field, IdSelect, useAction } from "@/components/form";
+import { ErrorNote, Field, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { TrackIcon } from "@/components/track";
@@ -16,7 +16,6 @@ type Starter = { id: string; track: Track | null; title: string; summary: string
 
 type Props = {
   runbook: Runbook | null;
-  services: { id: number; name: string }[];
   categories: string[];
   canPublish: boolean;
   /** Text a new runbook starts with, when somebody came here from a template. */
@@ -25,7 +24,7 @@ type Props = {
   templates?: Starter[];
 };
 
-export function RunbookEditor({ runbook, services, categories, canPublish, initial, track, templates = [] }: Props) {
+export function RunbookEditor({ runbook, categories, canPublish, initial, track, templates = [] }: Props) {
   const { t } = useI18n();
   const router = useRouter();
   const { run, pending, error } = useAction();
@@ -37,7 +36,6 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
     track: runbook ? runbook.track : (initial?.track ?? track ?? null),
     tags: (runbook?.tags ?? initial?.tags ?? []).join(", "),
     status: runbook?.status ?? "draft",
-    serviceId: runbook?.serviceId ?? null,
     estimatedMinutes: runbook?.estimatedMinutes ?? initial?.estimatedMinutes ?? 10,
     revisionNote: "",
   });
@@ -119,7 +117,7 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
           <section className="panel space-y-3 p-4">
             <div>
               <h2 className="text-[16px]">{t("rb.template")}</h2>
-              <p className="mt-0.5 text-[13.5px] text-muted">{t("rb.templateHint")}</p>
+              <p className="mt-0.5 text-[13px] text-muted">{t("rb.templateHint")}</p>
             </div>
             <ul className="grid gap-2 sm:grid-cols-2">
               {templates
@@ -127,7 +125,7 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
                 .map((template) => (
                   <li key={template.id}>
                     <button type="button" onClick={() => start(template)} className="template-card">
-                      <span className="flex items-start gap-2.5 text-[14.5px] font-medium leading-snug">
+                      <span className="flex items-start gap-2.5 text-[14px] font-medium leading-snug">
                         {template.track ? <TrackIcon track={template.track} size={17} className="mt-0.5" /> : <FileText size={17} className="mt-0.5 shrink-0 text-muted" />}
                         {template.title}
                       </span>
@@ -165,9 +163,6 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
                 </option>
               ))}
             </select>
-          </Field>
-          <Field label={t("common.service")} hint={t("rb.serviceHint")}>
-            <IdSelect value={form.serviceId} onChange={(serviceId) => set({ serviceId })} options={services.map((service) => ({ value: service.id, label: service.name }))} />
           </Field>
           <Field label={t("rb.field.category")}>
             <input required minLength={2} maxLength={48} list="runbook-categories" className="input" value={form.category} onChange={(event) => set({ category: event.target.value })} />

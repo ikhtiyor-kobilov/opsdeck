@@ -6,11 +6,7 @@ import { DEFAULT_SECTIONS, openSections, readSections, type SectionAccess, type 
 
 export type TelegramSettings = {
   botToken: string;
-  defaultChatId: string;
-  alertOnDeclare: boolean;
-  alertOnResolve: boolean;
   alertOnReminders: boolean;
-  alertOnEscalation: boolean;
   /** Assigned and overdue tasks, sent to the assignee only. */
   alertOnTasks: boolean;
   /** Long-polling works behind NAT without a public URL (webhook alternative). */
@@ -23,10 +19,6 @@ export type TelegramSettings = {
 
 export type AppSettings = {
   telegram: TelegramSettings;
-  /** Public /status page. Disable to keep even aggregate health internal. */
-  statusPagePublic: boolean;
-  /** Minutes a SEV1 incident can stay unresolved before the escalation alert fires. */
-  slaSev1Minutes: number;
   /** Which roles see which part of the console. */
   sections: SectionAccess;
   /** Shown next to the logo and in the tab title. Empty = the product name alone. */
@@ -38,18 +30,12 @@ export type AppSettings = {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   telegram: {
     botToken: "",
-    defaultChatId: "",
-    alertOnDeclare: true,
-    alertOnResolve: true,
     alertOnReminders: true,
-    alertOnEscalation: true,
     alertOnTasks: true,
     pollingEnabled: true,
     webhookSecret: "",
     pendingPairings: [],
   },
-  statusPagePublic: true,
-  slaSev1Minutes: 30,
   sections: DEFAULT_SECTIONS,
   workspaceName: "",
   effects: "full",
@@ -86,8 +72,6 @@ export async function getSettings(force = false): Promise<AppSettings> {
     /* database not ready — defaults are safe */
   }
 
-  // The environment can close the status page for good; the console cannot reopen it.
-  if (process.env.STATUS_PAGE_PUBLIC === "false") value = { ...value, statusPagePublic: false };
   globalForSettings.__opscraftSettings = { value, at: Date.now() };
   return value;
 }

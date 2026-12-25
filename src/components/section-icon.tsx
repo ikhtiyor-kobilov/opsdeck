@@ -1,4 +1,4 @@
-import { AlarmClock, BookOpen, Boxes, CircleAlert, FileBarChart, FileText, FolderOpen, KanbanSquare, NotebookPen, Siren, Table2, Wrench, type LucideIcon } from "lucide-react";
+import { AlarmClock, BookOpen, FileText, FolderOpen, KanbanSquare, NotebookPen, Table2, type LucideIcon } from "lucide-react";
 import type { SectionKey } from "@/lib/sections";
 
 const ICONS: Record<SectionKey, LucideIcon> = {
@@ -9,11 +9,6 @@ const ICONS: Record<SectionKey, LucideIcon> = {
   documents: FileText,
   sheets: Table2,
   files: FolderOpen,
-  services: Boxes,
-  incidents: CircleAlert,
-  alerts: Siren,
-  changes: Wrench,
-  reports: FileBarChart,
 };
 
 export function SectionIcon({ section, size = 17, className }: { section: SectionKey; size?: number; className?: string }) {

@@ -9,7 +9,7 @@ import { useI18n } from "@/components/i18n-provider";
 export type FilterOption = { value: string; label: string; empty?: boolean };
 export type FilterConfig = { key: string; label: string; options: FilterOption[] };
 
-export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { placeholder: string; filters?: FilterConfig[]; ignore?: string[]; keep?: string }) {
+export function FilterBar({ placeholder, filters = [], ignore = [], keep, search = true }: { placeholder?: string; /** Off for a page that is filtered by lists alone. */ search?: boolean; filters?: FilterConfig[]; ignore?: string[]; keep?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const pathname = usePathname();
@@ -33,6 +33,8 @@ export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { pl
   const push = (key: string, value: string) => {
     // The address at the moment of the change, not the one this was rendered with.
     const params = new URLSearchParams(window.location.search);
+    // Another filter is another list, so it starts at its first page.
+    params.delete("page");
     for (const name of ignore) params.delete(name);
     if (value) params.set(key, value);
     else params.delete(key);
@@ -42,7 +44,7 @@ export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { pl
 
   return (
     <div className="no-print flex flex-wrap items-center gap-2">
-      <div className="relative min-w-[220px] flex-1">
+      {search ? <div className="relative min-w-[220px] flex-1">
         {pending ? <Loader2 size={16} className="absolute left-3 top-1/2 -translate-y-1/2 animate-spin text-muted" /> : <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />}
         <input
           type="search"
@@ -60,7 +62,7 @@ export function FilterBar({ placeholder, filters = [], ignore = [], keep }: { pl
           aria-label={placeholder}
           className="input pl-9"
         />
-      </div>
+      </div> : null}
       {filters.map((filter) => {
         const fallback = filter.options.findIndex((option) => option.empty ?? option.value === "all");
         const current = searchParams.get(filter.key);

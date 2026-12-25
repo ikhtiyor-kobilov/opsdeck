@@ -1,53 +1,44 @@
 "use client";
 
-import { useState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Plus } from "lucide-react";
 import { ActionButton, DateTimeInput, ErrorNote, Field, IdSelect, Sheet, SheetForm, useAction } from "@/components/form";
+import { useNewForm } from "@/components/hooks";
 import { useI18n } from "@/components/i18n-provider";
 import { MarkdownEditor } from "@/components/markdown-editor";
-import { SectionLink } from "@/components/section-link";
 import { Time } from "@/components/time";
 import { Avatar } from "@/components/ui";
-import { api, changedFields } from "@/lib/client";
+import { changedFields } from "@/lib/client";
 import { calloutLabels, renderMarkdown } from "@/lib/markdown";
 import { TASK_KINDS, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/ops/options";
 import type { TaskRow } from "@/lib/ops/queries";
+import { pageOf } from "@/lib/paging";
 import { cn } from "@/lib/utils";
 
 type Member = { id: number; name: string };
-type Options = { services: { id: number; name: string }[] };
-type Defaults = { kind?: string; incidentId?: number | null; serviceId?: number | null };
 
 const PRIORITY: Record<string, string> = { p1: "bg-fire/15 text-danger", p2: "bg-alarm/15 text-hot", p3: "bg-surface-2 text-ink", p4: "bg-surface-2 text-muted" };
 
-function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow | null; defaults?: Defaults; members: Member[]; readOnly?: boolean; onDone: () => void }) {
+function TaskForm({ task, members, readOnly, onDone }: { task: TaskRow | null; members: Member[]; readOnly?: boolean; onDone: () => void }) {
   const { t } = useI18n();
   const { run, pending, error } = useAction();
-  const [options, setOptions] = useState<Options | null>(null);
   const [form, setForm] = useState({
     title: task?.title ?? "",
     description: task?.description ?? "",
-    kind: task?.kind ?? defaults?.kind ?? "task",
+    kind: task?.kind ?? "task",
     status: task?.status ?? "todo",
     priority: task?.priority ?? "p3",
     assigneeId: task?.assigneeId ?? null,
     dueAt: task?.dueAt ? new Date(task.dueAt).toISOString() : null,
-    serviceId: task?.serviceId ?? defaults?.serviceId ?? null,
-    incidentId: task?.incidentId ?? defaults?.incidentId ?? null,
     externalRef: task?.externalRef ?? "",
   });
   const [opened] = useState(form);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
-  const linked = form.serviceId || form.externalRef;
-  const loadOptions = async () => {
-    if (options) return;
-    const result = await api<Options>("/api/options");
-    if (result.ok) setOptions(result.data);
-  };
 
   if (readOnly && task) {
     return (
-      <div className="space-y-3 p-5 text-[15px]">
+      <div className="space-y-3 p-5 text-[14px]">
         <p className="figure text-[14px] text-muted">{task.ref}</p>
         <p className="font-medium">{task.title}</p>
         {task.description ? <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(task.description, calloutLabels(t)) }} /> : null}
@@ -75,18 +66,10 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
       {task ? (
         <p className="text-[13px] text-muted">
           {task.createdByName}, <Time value={task.createdAt} />
-          {task.incidentId ? (
-            <>
-              {", "}
-              <SectionLink href={`/incidents/${task.incidentId}`} className="link">
-                {task.incidentRef}
-              </SectionLink>
-            </>
-          ) : null}
         </p>
       ) : null}
       <Field label={t("tk.title")}>
-        <input autoFocus={!task} required minLength={3} maxLength={200} className="input text-[15px]" value={form.title} onChange={(event) => set({ title: event.target.value })} />
+        <input autoFocus={!task} required minLength={3} maxLength={200} className="input text-[14px]" value={form.title} onChange={(event) => set({ title: event.target.value })} />
       </Field>
       <div>
         <p className="label mb-1">{t("common.description")}</p>
@@ -126,71 +109,39 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
             ))}
           </select>
         </Field>
+        <Field label={t("tk.externalRef")}>
+          <input maxLength={120} className="input" placeholder={t("tk.externalRefHint")} value={form.externalRef} onChange={(event) => set({ externalRef: event.target.value })} />
+        </Field>
       </div>
-      <details open={Boolean(linked)} onToggle={() => void loadOptions()} className="border-t border-line pt-3">
-        <summary className="label cursor-pointer">{t("tk.links")}</summary>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <Field label={t("common.service")}>
-            <IdSelect value={form.serviceId} onChange={(serviceId) => set({ serviceId })} options={options?.services.map((s) => ({ value: s.id, label: s.name })) ?? (form.serviceId ? [{ value: form.serviceId, label: task?.serviceName ?? "…" }] : [])} />
-          </Field>
-          <Field label={t("tk.externalRef")}>
-            <input maxLength={120} className="input" placeholder={t("tk.externalRefHint")} value={form.externalRef} onChange={(event) => set({ externalRef: event.target.value })} />
-          </Field>
-        </div>
-      </details>
     </SheetForm>
   );
 }
 
-export function NewTask({ members, defaults, label, startOpen = false }: { members: Member[]; defaults?: Defaults; label?: string; startOpen?: boolean }) {
+export function NewTask({ members }: { members: Member[] }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(startOpen);
-  const close = () => {
-    setOpen(false);
-    // Reloading the page must not open the form again.
-    if (startOpen) window.history.replaceState(null, "", "/tasks");
-  };
+  const form = useNewForm();
   return (
     <>
-      <button type="button" className={label ? "btn btn-ghost btn-sm" : "btn btn-primary"} onClick={() => setOpen(true)}>
-        <Plus size={16} /> {label ?? t("tk.new")}
+      <button type="button" className="btn btn-primary" onClick={form.show}>
+        <Plus size={16} /> {t("tk.new")}
       </button>
-      <Sheet open={open} onClose={close} title={t("tk.new")}>
-        <TaskForm task={null} defaults={defaults} members={members} onDone={close} />
+      <Sheet open={form.open} onClose={form.close} title={t("tk.new")}>
+        <TaskForm task={null} members={members} onDone={form.close} />
       </Sheet>
     </>
   );
 }
 
-/** One-line add for lists on other pages, such as the follow-ups of an incident. */
-export function TaskComposer({ defaults, members }: { defaults: Defaults; members: Member[] }) {
-  const { t } = useI18n();
-  const { run, pending, error } = useAction();
-  const [title, setTitle] = useState("");
-  const [assigneeId, setAssigneeId] = useState<number | null>(null);
-  return (
-    <form
-      className="space-y-2 border-t border-line p-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void run("/api/tasks", { method: "POST", body: { ...defaults, title, assigneeId } }, { toast: t("tk.created"), then: () => setTitle("") });
-      }}
-    >
-      <input required minLength={3} maxLength={200} className="input" placeholder={t("inc.addFollowUp")} aria-label={t("inc.addFollowUp")} value={title} onChange={(event) => setTitle(event.target.value)} />
-      <div className="flex gap-2">
-        <IdSelect label={t("tk.assignee")} value={assigneeId} onChange={setAssigneeId} options={members.map((member) => ({ value: member.id, label: member.name }))} empty={t("tk.unassigned")} />
-        <button type="submit" disabled={pending || title.trim().length < 3} className="btn btn-ghost">
-          {pending ? <Loader2 size={15} className="animate-spin" /> : null} {t("common.add")}
-        </button>
-      </div>
-      <ErrorNote>{error}</ErrorNote>
-    </form>
-  );
-}
-
-export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks: TaskRow[]; linked: TaskRow | null; openId: number | null; members: Member[]; canManage: boolean }) {
+export function TaskBoard({ tasks, totals, linked, openId, members, canManage }: { tasks: TaskRow[]; totals: Record<TaskRow["status"], number>; linked: TaskRow | null; openId: number | null; members: Member[]; canManage: boolean }) {
   const { t } = useI18n();
   const { run, error } = useAction();
+  const router = useRouter();
+  const [loading, startLoading] = useTransition();
+  const showMore = (status: TaskRow["status"]) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set(status, String(pageOf(params.get(status)) + 1));
+    startLoading(() => router.replace(`/tasks?${params}`, { scroll: false }));
+  };
   const [selected, setSelected] = useState<number | null>(openId);
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -216,6 +167,8 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
       <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
         {TASK_STATUSES.map((status) => {
           const cards = tasks.filter((task) => statusOf(task) === status);
+          const loaded = tasks.filter((task) => task.status === status).length;
+          const hidden = Math.max(0, totals[status] - loaded);
           return (
             <section
               key={status}
@@ -230,8 +183,8 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
               onDrop={() => void drop(status)}
               className={cn("rounded-panel border border-line bg-canvas-2/60 p-2", over === status && "border-accent bg-accent/10")}
             >
-              <h2 className="flex items-baseline justify-between px-2 pb-2 pt-1 text-[15px]">
-                {t(`tk.status.${status}`)} <span className="figure text-[14px] text-muted">{cards.length}</span>
+              <h2 className="flex items-baseline justify-between px-2 pb-2 pt-1 text-[14px]">
+                {t(`tk.status.${status}`)} <span className="figure text-[14px] text-muted">{cards.length + hidden}</span>
               </h2>
               <ul className="min-h-16 space-y-2">
                 {cards.map((task) => {
@@ -240,11 +193,11 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
                     <li key={task.id} draggable={canManage} onDragStart={() => setDragging(task.id)} onDragEnd={() => setDragging(null)} className={cn("panel", dragging === task.id && "opacity-40", canManage && "cursor-grab")}>
                       <button type="button" onClick={() => setSelected(task.id)} className="block w-full px-3 py-2.5 text-left hover:bg-surface-2">
                         <span className="flex items-center gap-2 text-[13px] text-muted">
-                          <span className={cn("figure rounded-tag px-1.5 text-[12.5px]", PRIORITY[task.priority])}>{task.priority.toUpperCase()}</span>
-                          <span className="figure text-[12.5px]">{task.ref}</span>
+                          <span className={cn("figure rounded-tag px-1.5 text-[12px]", PRIORITY[task.priority])}>{task.priority.toUpperCase()}</span>
+                          <span className="figure text-[12px]">{task.ref}</span>
                           {task.kind !== "task" ? <span className="truncate">{t(`tk.kind.${task.kind}`)}</span> : null}
                         </span>
-                        <span className={cn("mt-1 block text-[14.5px] font-medium leading-snug", task.status === "done" && "text-muted line-through")}>{task.title}</span>
+                        <span className={cn("mt-1 block text-[14px] font-medium leading-snug", task.status === "done" && "text-muted line-through")}>{task.title}</span>
                         <span className="mt-2 flex items-center gap-2 text-[13px] text-muted">
                           {task.assigneeName ? <Avatar name={task.assigneeName} accent={task.assigneeAccent} size={20} /> : null}
                           <span className="min-w-0 flex-1 truncate">{task.assigneeName ?? t("tk.unassigned")}</span>
@@ -255,6 +208,11 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
                   );
                 })}
               </ul>
+              {hidden > 0 ? (
+                <button type="button" className="btn btn-ghost btn-sm mt-2 w-full" disabled={loading} onClick={() => showMore(status)}>
+                  {t("common.showMore", { count: hidden })}
+                </button>
+              ) : null}
             </section>
           );
         })}

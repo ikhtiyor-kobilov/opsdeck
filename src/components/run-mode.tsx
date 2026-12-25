@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 type RunState = { id: number; status: "running" | "completed" | "aborted"; steps: RunStep[]; startedAt: string | Date; startedByName?: string | null };
 
 /** A runbook being executed. Steps are written as they are ticked, so a colleague can take over mid-way. */
-export function RunChecklist({ run, title, editable }: { run: RunState; title?: string; editable: boolean }) {
+export function RunChecklist({ run, editable }: { run: RunState; editable: boolean }) {
   const { t } = useI18n();
   const router = useRouter();
   const toast = useToast();
@@ -38,7 +38,7 @@ export function RunChecklist({ run, title, editable }: { run: RunState; title?: 
   return (
     <Panel as="section" className="overflow-hidden">
       <PanelHeader
-        title={title ?? t(run.status === "running" ? "rb.inProgress" : run.status === "completed" ? "rb.runCompleted" : "rb.runAborted")}
+        title={t(run.status === "running" ? "rb.inProgress" : run.status === "completed" ? "rb.runCompleted" : "rb.runAborted")}
         subtitle={
           <>
             {run.startedByName ? `${run.startedByName}, ` : ""}
@@ -47,7 +47,7 @@ export function RunChecklist({ run, title, editable }: { run: RunState; title?: 
         }
         action={
           <>
-            <span className="figure text-[17px]">
+            <span className="figure text-[16px]">
               {done}/{run.steps.length}
             </span>
             {live ? (
@@ -69,7 +69,7 @@ export function RunChecklist({ run, title, editable }: { run: RunState; title?: 
               <span className={cn("mt-px flex size-[22px] shrink-0 items-center justify-center rounded-tag border-2", step.done ? "border-safe bg-safe text-white" : "border-line-strong")}>
                 {busy === index ? <Loader2 size={14} className="animate-spin" /> : step.done ? <Check size={15} strokeWidth={3} /> : null}
               </span>
-              <span className={cn("md-step min-w-0 flex-1 text-[15px]", step.done && "text-muted")} dangerouslySetInnerHTML={{ __html: stepHtml(step.text) }} />
+              <span className={cn("md-step min-w-0 flex-1 text-[14px]", step.done && "text-muted")} dangerouslySetInnerHTML={{ __html: stepHtml(step.text) }} />
               {step.doneAt ? (
                 <span className="flex shrink-0 flex-col items-end text-[13px] text-muted">
                   <Time value={step.doneAt} style="time" className="figure" />
@@ -84,14 +84,14 @@ export function RunChecklist({ run, title, editable }: { run: RunState; title?: 
   );
 }
 
-export function RunLauncher({ runbookId, incidentId, label }: { runbookId: number; incidentId?: number | null; label?: string }) {
+export function RunLauncher({ runbookId }: { runbookId: number }) {
   const { t } = useI18n();
   const { run, pending, error } = useAction();
   return (
     <div className="space-y-2">
-      <button type="button" onClick={() => void run("/api/runs", { method: "POST", body: { runbookId, incidentId: incidentId ?? null } }, { toast: t("rb.runStarted") })} disabled={pending} className="btn btn-primary w-full">
+      <button type="button" onClick={() => void run("/api/runs", { method: "POST", body: { runbookId } }, { toast: t("rb.runStarted") })} disabled={pending} className="btn btn-primary w-full">
         {pending ? <Loader2 size={15} className="animate-spin" /> : <Play size={15} />}
-        {label ?? t("rb.startRun")}
+        {t("rb.startRun")}
       </button>
       <ErrorNote>{error}</ErrorNote>
     </div>

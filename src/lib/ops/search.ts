@@ -1,6 +1,6 @@
 import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { alerts, changes, documents, files, incidents, runbooks, services, sheetRows, sheets, tasks } from "@/db/schema";
+import { documents, files, runbooks, sheetRows, sheets, tasks } from "@/db/schema";
 import { visibleTo } from "@/lib/knowledge/access";
 import type { SectionKey } from "@/lib/sections";
 
@@ -9,7 +9,7 @@ type Asker = { userId: number; open: ReadonlySet<SectionKey> };
 
 const PER_KIND = 5;
 
-/** One box for everything an engineer might have in hand: a symptom, a tag, a command, a ref. */
+/** One box for everything written down: a title, a tag, a command in a text, a cell of a table. */
 export async function searchEverything(q: string, { userId, open }: Asker): Promise<SearchHit[]> {
   const text = q.trim();
   if (text.length < 2) return [];
@@ -17,8 +17,6 @@ export async function searchEverything(q: string, { userId, open }: Asker): Prom
 
   // In the order the results are shown. A closed section is not even asked.
   const sources: [SectionKey, () => Promise<SearchHit[]>][] = [
-    ["alerts", async () => (await db.select({ id: alerts.id, title: alerts.title, source: alerts.source }).from(alerts).where(sql`${alerts.status} <> 'resolved' and ${alerts.title} ilike ${term}`).orderBy(desc(alerts.id)).limit(PER_KIND)).map((r) => ({ kind: "alert", title: r.title, hint: r.source, href: `/alerts?focus=${r.id}` }))],
-    ["incidents", async () => (await db.select({ id: incidents.id, ref: incidents.ref, title: incidents.title }).from(incidents).where(or(ilike(incidents.title, term), ilike(incidents.ref, term))).orderBy(desc(incidents.id)).limit(PER_KIND)).map((r) => ({ kind: "incident", title: r.title, hint: r.ref, href: `/incidents/${r.id}` }))],
     ["runbooks", async () => (await db.select({ slug: runbooks.slug, title: runbooks.title, category: runbooks.category }).from(runbooks).where(or(ilike(runbooks.title, term), ilike(runbooks.body, term), sql`lower(${text}) = any(${runbooks.tags})`)).orderBy(sql`(${runbooks.title} ilike ${term}) desc`, desc(runbooks.updatedAt)).limit(PER_KIND)).map((r) => ({ kind: "runbook", title: r.title, hint: r.category, href: `/runbooks/${r.slug}` }))],
     ["documents", () => searchTexts("document")],
     ["notes", () => searchTexts("note")],
@@ -30,8 +28,6 @@ export async function searchEverything(q: string, { userId, open }: Asker): Prom
       return rows.map((r) => ({ kind: "sheet", title: r.title, hint: r.description, href: `/sheets/${r.id}` }));
     }],
     ["files", async () => (await db.select({ key: files.key, name: files.name, owner: files.ownerName }).from(files).where(and(eq(files.listed, true), ilike(files.name, term))).orderBy(desc(files.id)).limit(PER_KIND)).map((r) => ({ kind: "file", title: r.name, hint: r.owner, href: `/files?q=${encodeURIComponent(r.name)}` }))],
-    ["services", async () => (await db.select({ slug: services.slug, name: services.name, team: services.ownerTeam }).from(services).where(or(ilike(services.name, term), ilike(services.slug, term))).limit(PER_KIND)).map((r) => ({ kind: "service", title: r.name, hint: r.team, href: `/services/${r.slug}` }))],
-    ["changes", async () => (await db.select({ id: changes.id, ref: changes.ref, title: changes.title }).from(changes).where(or(ilike(changes.title, term), ilike(changes.ref, term))).orderBy(desc(changes.id)).limit(PER_KIND)).map((r) => ({ kind: "change", title: r.title, hint: r.ref, href: `/changes/${r.id}` }))],
   ];
 
   async function searchTexts(kind: "note" | "document"): Promise<SearchHit[]> {

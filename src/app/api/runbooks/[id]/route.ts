@@ -41,7 +41,6 @@ export const PATCH = withWriter(async ({ user, request, params }) => {
       track: input.track,
       tags: input.tags,
       status: input.status,
-      serviceId: input.serviceId,
       estimatedMinutes: input.estimatedMinutes,
       version: contentChanged ? current.version + 1 : undefined,
       updatedAt: new Date(),
