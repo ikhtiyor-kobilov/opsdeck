@@ -69,7 +69,7 @@ function SourceForm({ source, services, endpoint, onDone }: { source: Source | n
     return (
       <div className="space-y-4 p-5">
         <SecretOnce label={t("src.token")} value={token} />
-        <p className="text-[15px]">{t("src.setup")}</p>
+        <p className="text-[14px]">{t("src.setup")}</p>
         <CodeBlock>{setupFor(form.kind, endpoint, token)}</CodeBlock>
         <p className="text-[14px] text-muted">{t("src.setupHint")}</p>
         <button type="button" className="btn btn-primary" onClick={onDone}>
@@ -128,7 +128,7 @@ function SourceForm({ source, services, endpoint, onDone }: { source: Source | n
           <summary className="label cursor-pointer">{t("src.setup")}</summary>
           <div className="mt-3 space-y-2">
             <CodeBlock>{setupFor(form.kind, endpoint, `${source.tokenPrefix}…`)}</CodeBlock>
-            <p className="text-[13.5px] text-muted">{t("src.lostToken")}</p>
+            <p className="text-[13px] text-muted">{t("src.lostToken")}</p>
           </div>
         </details>
       ) : null}
@@ -155,11 +155,11 @@ export function AlertSources({ sources, services, endpoint }: { sources: Source[
         {sources.map((source) => (
           <li key={source.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3">
             <div className="min-w-0 flex-1 basis-52">
-              <p className="text-[15.5px] font-medium">
+              <p className="text-[14px] font-medium">
                 {source.name}
                 {source.active ? null : <span className="ml-2 text-[13px] font-normal text-muted">{t("common.off")}</span>}
               </p>
-              <p className="text-[13.5px] text-muted">
+              <p className="text-[13px] text-muted">
                 {t(`src.kind.${source.kind}`)}, <span className="font-mono">{source.tokenPrefix}…</span>
               </p>
             </div>

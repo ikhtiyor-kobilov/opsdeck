@@ -3,6 +3,7 @@ import { db } from "@/db";
 import {
   activityLog,
   alerts,
+  backupRuns,
   incidents,
   notifications,
   reminders,
@@ -14,6 +15,8 @@ import { isLeader } from "@/lib/leader";
 import { baseUrl as publicBaseUrl } from "@/lib/base-url";
 import { createLogger, serializeError } from "@/lib/logger";
 import { notifyRoles, notifyUsers } from "@/lib/notifications";
+import { pruneMonitorHistory, runDueMonitors } from "@/lib/ops/monitors";
+import { foldSloBuckets } from "@/lib/ops/slos";
 import { runOpsSweeps } from "@/lib/ops/sweeps";
 import { getSettings } from "@/lib/settings";
 import { durationBetween } from "@/lib/utils";
@@ -34,6 +37,7 @@ const log = createLogger("scheduler");
 
 const SWEEP_INTERVAL_MS = 20_000;
 const POLL_INTERVAL_MS = 2_500;
+const PROBE_INTERVAL_MS = 5_000;
 
 const globalForScheduler = globalThis as typeof globalThis & {
   __opscraftSchedulerTimer?: ReturnType<typeof setInterval>;
@@ -259,6 +263,9 @@ async function sweepRetention() {
     const hundredEighty = new Date(now.getTime() - 180 * 24 * 3600 * 1000);
     await db.delete(activityLog).where(lt(activityLog.createdAt, hundredEighty));
     await db.delete(alerts).where(and(eq(alerts.status, "resolved"), lt(alerts.resolvedAt, hundredEighty), isNull(alerts.incidentId)));
+    await db.delete(backupRuns).where(lt(backupRuns.at, new Date(now.getTime() - 400 * 24 * 3600 * 1000)));
+    await pruneMonitorHistory();
+    await foldSloBuckets();
   } catch (error) {
     log.error("retention failed", { err: serializeError(error) });
   }
@@ -279,6 +286,13 @@ export function startScheduler() {
   }, SWEEP_INTERVAL_MS);
   if (typeof sweepTimer.unref === "function") sweepTimer.unref();
   globalForScheduler.__opscraftSchedulerTimer = sweepTimer;
+
+  const probeTimer = setInterval(() => {
+    background("monitors", async () => {
+      if (await isLeader()) await runDueMonitors();
+    });
+  }, PROBE_INTERVAL_MS);
+  probeTimer.unref?.();
 
   const pollTimer = setInterval(() => {
     background("telegram poll", async () => {

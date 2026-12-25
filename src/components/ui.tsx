@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
+import Link from "next/link";
 import { ACCENTS, cn, initials } from "@/lib/utils";
 
 export function Avatar({ name, accent = "cyan", size = 32, className }: { name: string | null | undefined; accent?: string | null; size?: number; className?: string }) {
@@ -28,9 +29,9 @@ export function Panel({ children, className, as: Tag = "div" }: { children: Reac
 
 export function PanelHeader({ title, subtitle, action, className }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-2.5", className)}>
+    <div className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line min-h-11 px-4 py-2", className)}>
       <div className="min-w-0">
-        <h2 className="text-[15px]">{title}</h2>
+        <h2 className="text-[14px]">{title}</h2>
         {subtitle ? <p className="mt-0.5 text-[13px] text-muted">{subtitle}</p> : null}
       </div>
       {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
@@ -45,17 +46,25 @@ const TONES = {
   danger: "text-danger",
 } as const;
 
-export type Readout = { label: string; value: ReactNode; hint?: ReactNode; tone?: keyof typeof TONES };
+export type Readout = { label: string; value: ReactNode; hint?: ReactNode; tone?: keyof typeof TONES; href?: string };
 
 /** A row of readings in one panel, separated by rules instead of boxed one by one. */
 export function Readouts({ items, className }: { items: Readout[]; className?: string }) {
   return (
     <dl className={cn("panel grid grid-cols-2 overflow-hidden sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]", className)}>
       {items.map((item) => (
-        <div key={item.label} className="-mb-px -mr-px border-b border-r border-line px-4 py-3">
-          <dt className="label">{item.label}</dt>
-          <dd className={cn("figure mt-1.5 text-[24px] leading-none", TONES[item.tone ?? "default"])}>{item.value}</dd>
-          {item.hint ? <dd className="mt-1.5 text-[13px] text-muted">{item.hint}</dd> : null}
+        <div key={item.label} className={cn("relative -mb-px -mr-px border-b border-r border-line px-4 py-3", item.href && "transition-colors hover:bg-surface-2")}>
+          <dt className="label">
+            {item.href ? (
+              <Link href={item.href} className="stretched">
+                {item.label}
+              </Link>
+            ) : (
+              item.label
+            )}
+          </dt>
+          <dd className={cn("reading mt-1 text-[26px] leading-8", TONES[item.tone ?? "default"])}>{item.value}</dd>
+          {item.hint ? <dd className="mt-0.5 text-[13px] text-muted">{item.hint}</dd> : null}
         </div>
       ))}
     </dl>
@@ -66,7 +75,7 @@ export function EmptyState({ title, description, action }: { title: string; desc
   return (
     <div className="flex flex-col items-start gap-3 px-5 py-9">
       <div>
-        <p className="text-[15px] font-semibold">{title}</p>
+        <p className="text-[14px] font-semibold">{title}</p>
         {description ? <p className="mt-1 max-w-[62ch] text-[14px] text-muted">{description}</p> : null}
       </div>
       {action}
@@ -104,10 +113,37 @@ export function PageHeader({ title, description, actions }: { title: ReactNode; 
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-6">
       <div className="min-w-0">
-        <h1 className="text-[clamp(18px,1.6vw,21px)]">{title}</h1>
+        <h1 className="text-[24px]">{title}</h1>
         {description ? <p className="mt-1 max-w-[72ch] text-[14px] text-muted">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{actions}</div> : null}
     </header>
+  );
+}
+
+/** A share as a bar. The number itself belongs next to it. */
+export function Meter({ value, tone, label, className }: { value: number; tone?: "ok" | "warn" | "danger"; label: string; className?: string }) {
+  const percent = Math.round(Math.max(0, Math.min(1, value)) * 100);
+  const color = tone === "danger" ? "var(--color-fire)" : tone === "warn" ? "var(--color-solar)" : undefined;
+  return (
+    <span role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={cn("meter", className)} style={color ? ({ "--tone": color } as CSSProperties) : undefined}>
+      <span style={{ width: `${percent}%` }} />
+    </span>
+  );
+}
+
+/** Name and value pairs of a record. Pairs without a value are left out. */
+export function Facts({ items, className }: { items: [label: ReactNode, value: ReactNode][]; className?: string }) {
+  return (
+    <dl className={cn("facts", className)}>
+      {items
+        .filter(([, value]) => value !== null && value !== undefined && value !== "")
+        .map(([label, value], index) => (
+          <Fragment key={index}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </Fragment>
+        ))}
+    </dl>
   );
 }

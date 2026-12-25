@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { NewReminder, ReminderRow } from "@/components/reminder-manager";
 import { Time } from "@/components/time";
+import { SectionTabs } from "@/components/section-tabs";
 import { EmptyState, PageHeader, Panel, PanelHeader } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -24,6 +25,7 @@ export default async function RemindersPage() {
   return (
     <div className="max-w-[980px] space-y-4">
       <PageHeader title={t("nav.reminders")} description={t("rem.description")} />
+      <SectionTabs section="reminders" />
       {canManage ? <NewReminder telegramReady={telegramReady} /> : null}
       {canManage && !telegramReady ? (
         <p className="text-[14px] text-muted">

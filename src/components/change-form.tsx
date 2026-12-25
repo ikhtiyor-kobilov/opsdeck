@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Plus } from "lucide-react";
 import { ActionButton, CheckField, DateTimeInput, ErrorNote, Field, IdSelect, Sheet, SheetForm, useAction } from "@/components/form";
+import { useNewForm } from "@/components/hooks";
 import { useI18n } from "@/components/i18n-provider";
 import type { Change } from "@/db/schema";
 import type { ChangeAction } from "@/lib/ops/changes";
@@ -35,7 +36,7 @@ function ChangeForm({ change, services, members, onDone }: Choices & { change: C
   return (
     <SheetForm pending={pending} error={error} submit={t("common.save")} onSubmit={() => void run<{ change: { id: number } }>(change ? `/api/changes/${change.id}` : "/api/changes", { method: change ? "PATCH" : "POST", body: form }, { toast: t("common.saved"), then: (data) => onDone(data.change.id) })}>
       <Field label={t("ch.title")}>
-        <input autoFocus={!change} required minLength={4} maxLength={200} className="input text-[15px]" value={form.title} onChange={(event) => set({ title: event.target.value })} />
+        <input autoFocus={!change} required minLength={4} maxLength={200} className="input text-[14px]" value={form.title} onChange={(event) => set({ title: event.target.value })} />
       </Field>
       <Field label={t("ch.why")}>
         <textarea rows={3} maxLength={4000} className="input" value={form.description} onChange={(event) => set({ description: event.target.value })} />
@@ -98,13 +99,13 @@ function ChangeForm({ change, services, members, onDone }: Choices & { change: C
 export function NewChange(props: Choices) {
   const { t } = useI18n();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const form = useNewForm();
   return (
     <>
-      <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>
+      <button type="button" className="btn btn-primary" onClick={form.show}>
         <Plus size={16} /> {t("ch.new")}
       </button>
-      <Sheet wide open={open} onClose={() => setOpen(false)} title={t("ch.new")}>
+      <Sheet wide open={form.open} onClose={form.close} title={t("ch.new")}>
         <ChangeForm {...props} change={null} onDone={(id) => router.push(`/changes/${id}`)} />
       </Sheet>
     </>

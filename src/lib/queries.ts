@@ -163,7 +163,8 @@ export async function listIncidents(params: { status?: string; severity?: string
     .leftJoin(users, eq(users.id, incidents.commanderId))
     .leftJoin(services, eq(services.id, incidents.serviceId))
     .where(filters.length ? and(...filters) : undefined)
-    .orderBy(desc(incidents.detectedAt))
+    // Open ones first and by severity: a SEV1 must not sink below a newer SEV4.
+    .orderBy(sql`${incidents.status} = 'resolved'`, sql`case when ${incidents.status} <> 'resolved' then ${incidents.severity} end`, desc(incidents.detectedAt))
     .limit(100);
 }
 
@@ -255,23 +256,6 @@ export async function listIncidentOptions(excludeId: number) {
     .where(ne(incidents.id, excludeId))
     .orderBy(desc(incidents.createdAt))
     .limit(50);
-}
-
-/*
- * In a query on one table Drizzle writes a column as "id", without the table.
- * Inside a sub-select that name belongs to the inner table, so the outer row has
- * to be named in full: ${services}.id.
- */
-export async function listServicesWithHealth() {
-  return db
-    .select({
-      service: services,
-      runbookCount: sql<number>`(select count(*)::int from runbooks r where r.service_id = ${services}.id and r.status = 'published')`,
-      openIncidents: sql<number>`(select count(*)::int from incidents i where i.service_id = ${services}.id and i.status <> 'resolved')`,
-      liveAlerts: sql<number>`(select count(*)::int from alerts a where a.service_id = ${services}.id and a.status in ('firing', 'acknowledged'))`,
-    })
-    .from(services)
-    .orderBy(services.tier, services.name);
 }
 
 export async function getService(slug: string) {

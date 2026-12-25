@@ -16,6 +16,7 @@ import {
   tasks,
   users,
 } from "@/db/schema";
+import { onCallNow } from "@/lib/ops/oncall-store";
 import type { SectionKey } from "@/lib/sections";
 import { conflictsWith } from "@/lib/ops/changes";
 
@@ -37,6 +38,7 @@ export async function listAlerts({ state = "live", severity, q, id, limit = 200 
     .select({
       id: alerts.id,
       title: alerts.title,
+      fingerprint: alerts.fingerprint,
       description: alerts.description,
       source: alerts.source,
       severity: alerts.severity,
@@ -73,7 +75,7 @@ export async function listAlerts({ state = "live", severity, q, id, limit = 200 
 export type AlertRow = Awaited<ReturnType<typeof listAlerts>>[number];
 
 export async function listIncidentAlerts(incidentId: number) {
-  return db.select({ id: alerts.id, title: alerts.title, status: alerts.status }).from(alerts).where(eq(alerts.incidentId, incidentId)).orderBy(asc(alerts.status), desc(alerts.startsAt)).limit(50);
+  return db.select({ id: alerts.id, title: alerts.title, source: alerts.source, status: alerts.status }).from(alerts).where(eq(alerts.incidentId, incidentId)).orderBy(asc(alerts.status), desc(alerts.startsAt)).limit(50);
 }
 
 export async function alertCounts() {
@@ -117,7 +119,7 @@ export async function listRunbooksFor(serviceIds: number[]) {
 /** What a service page needs from the operations side. */
 export async function getServiceOps(serviceId: number) {
   const [live, planned] = await Promise.all([
-    db.select({ id: alerts.id, title: alerts.title, severity: alerts.severity, status: alerts.status, startsAt: alerts.startsAt }).from(alerts).where(and(eq(alerts.serviceId, serviceId), ne(alerts.status, "resolved"))).orderBy(asc(alerts.status), desc(alerts.startsAt)).limit(20),
+    db.select({ id: alerts.id, title: alerts.title, source: alerts.source, severity: alerts.severity, status: alerts.status, startsAt: alerts.startsAt }).from(alerts).where(and(eq(alerts.serviceId, serviceId), ne(alerts.status, "resolved"))).orderBy(asc(alerts.status), desc(alerts.startsAt)).limit(20),
     db.select({ id: changes.id, ref: changes.ref, title: changes.title, status: changes.status, plannedStart: changes.plannedStart }).from(changes).where(and(sql`${serviceId} = any(${changes.serviceIds})`, inArray(changes.status, ["pending_approval", "approved", "in_progress"]))).orderBy(asc(changes.plannedStart)).limit(10),
   ]);
   return { alerts: live, changes: planned };
@@ -216,7 +218,7 @@ export async function getChange(id: number) {
       ? db.select({ id: services.id, name: services.name, slug: services.slug, tier: services.tier }).from(services).where(inArray(services.id, change.serviceIds))
       : [],
     db.select().from(changes).where(and(ne(changes.id, id), lt(changes.plannedStart, change.plannedEnd), sql`${changes.plannedEnd} > ${change.plannedStart.toISOString()}::timestamptz`)),
-    db.select({ id: alerts.id, title: alerts.title, status: alerts.status, severity: alerts.severity, startsAt: alerts.startsAt }).from(alerts).where(eq(alerts.changeId, id)).orderBy(desc(alerts.startsAt)).limit(20),
+    db.select({ id: alerts.id, title: alerts.title, source: alerts.source, status: alerts.status, severity: alerts.severity, startsAt: alerts.startsAt }).from(alerts).where(eq(alerts.changeId, id)).orderBy(desc(alerts.startsAt)).limit(20),
   ]);
   return {
     ...row,
@@ -229,7 +231,7 @@ export async function getChange(id: number) {
 /* -------------------------------------------------------------- options */
 
 export async function listMemberOptions() {
-  return db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
+  return db.select({ id: users.id, name: users.name, role: users.role, accent: users.accent }).from(users).where(eq(users.active, true)).orderBy(asc(users.name));
 }
 export async function listOpenIncidentOptions() {
   return db.select({ id: incidents.id, ref: incidents.ref, title: incidents.title }).from(incidents).where(ne(incidents.status, "resolved")).orderBy(desc(incidents.detectedAt)).limit(100);
@@ -252,58 +254,19 @@ export async function getDeck(userId: number, open: ReadonlySet<SectionKey>) {
   const when = <T,>(section: SectionKey, query: () => PromiseLike<T[]>): PromiseLike<T[]> => (open.has(section) ? query() : Promise.resolve([]));
   const now = new Date();
   const horizon = new Date(now.getTime() + 7 * 86_400_000);
-  const [trackRows, totals, running, books, live, serviceRows, openIncidents, planned, work] = await Promise.all([
+  const [running, planned, work] = await Promise.all([
     when("runbooks", () =>
       db
-        .select({
-          track: runbooks.track,
-          published: sql<number>`count(*) filter (where ${runbooks.status} = 'published')::int`,
-          drafts: sql<number>`count(*) filter (where ${runbooks.status} = 'draft')::int`,
-          minutes: sql<number>`coalesce(round(avg(${runbooks.estimatedMinutes}) filter (where ${runbooks.status} = 'published')), 0)::int`,
-        })
-        .from(runbooks)
-        .groupBy(runbooks.track),
-    ),
-    db.execute(sql`
-      select
-        (select count(*)::int from runbooks where status = 'published') as published,
-        (select count(*)::int from runbooks where status = 'published' and updated_at < now() - ${STALE_AFTER}) as stale,
-        (select count(*)::int from runs where status = 'completed' and completed_at > now() - interval '30 days') as completed,
-        (select count(*)::int from runs where status <> 'running' and started_at > now() - interval '30 days') as finished,
-        (select avg(extract(epoch from resolved_at - detected_at))::float from incidents where resolved_at > now() - interval '30 days' and duplicate_of_id is null) as mttr`),
-    when("runbooks", () =>
-      db
-        .select({ id: runs.id, steps: runs.steps, startedAt: runs.startedAt, startedByName: runs.startedByName, title: runbooks.title, slug: runbooks.slug, track: runbooks.track })
+        .select({ id: runs.id, steps: runs.steps, startedAt: runs.startedAt, startedByName: runs.startedByName, title: runbooks.title, slug: runbooks.slug })
         .from(runs)
         .innerJoin(runbooks, eq(runbooks.id, runs.runbookId))
         .where(eq(runs.status, "running"))
         .orderBy(desc(runs.startedAt))
         .limit(6),
     ),
-    when("runbooks", () =>
-      db
-        .select({ id: runbooks.id, slug: runbooks.slug, title: runbooks.title, track: runbooks.track, category: runbooks.category, estimatedMinutes: runbooks.estimatedMinutes, runCount: runbooks.runCount, updatedAt: runbooks.updatedAt, serviceName: services.name })
-        .from(runbooks)
-        .leftJoin(services, eq(services.id, runbooks.serviceId))
-        .where(eq(runbooks.status, "published"))
-        .orderBy(desc(runbooks.runCount), desc(runbooks.updatedAt))
-        .limit(6),
-    ),
-    when("alerts", () => listAlerts({ state: "live", limit: 100 })),
-    when("services", () => db.select({ id: services.id, name: services.name, slug: services.slug, tier: services.tier, status: services.status }).from(services).orderBy(services.tier, services.name)),
-    when("incidents", () =>
-      db
-        .select({ id: incidents.id, ref: incidents.ref, title: incidents.title, severity: incidents.severity, status: incidents.status, detectedAt: incidents.detectedAt, serviceName: services.name, commanderName: users.name })
-        .from(incidents)
-        .leftJoin(services, eq(services.id, incidents.serviceId))
-        .leftJoin(users, eq(users.id, incidents.commanderId))
-        .where(ne(incidents.status, "resolved"))
-        .orderBy(incidents.severity, desc(incidents.detectedAt))
-        .limit(6),
-    ),
     when("changes", () =>
       db
-        .select({ id: changes.id, ref: changes.ref, title: changes.title, status: changes.status, risk: changes.risk, plannedStart: changes.plannedStart })
+        .select({ id: changes.id, ref: changes.ref, title: changes.title, status: changes.status, plannedStart: changes.plannedStart })
         .from(changes)
         .where(or(eq(changes.status, "in_progress"), and(inArray(changes.status, ["pending_approval", "approved"]), lte(changes.plannedStart, horizon), gte(changes.plannedEnd, now))))
         .orderBy(asc(changes.plannedStart))
@@ -311,30 +274,22 @@ export async function getDeck(userId: number, open: ReadonlySet<SectionKey>) {
     ),
     when("tasks", () =>
       db
-        .select({ id: tasks.id, ref: tasks.ref, title: tasks.title, priority: tasks.priority, status: tasks.status, dueAt: tasks.dueAt, assigneeName: users.name })
+        .select({ id: tasks.id, ref: tasks.ref, title: tasks.title, priority: tasks.priority, dueAt: tasks.dueAt })
         .from(tasks)
-        .leftJoin(users, eq(users.id, tasks.assigneeId))
-        .where(and(ne(tasks.status, "done"), or(eq(tasks.assigneeId, userId), isNull(tasks.assigneeId), lt(tasks.dueAt, now))))
+        .where(and(ne(tasks.status, "done"), eq(tasks.assigneeId, userId)))
         .orderBy(tasks.priority, sql`${tasks.dueAt} asc nulls last`)
         .limit(6),
     ),
   ]);
-  const total = (totals.rows[0] ?? {}) as Record<string, unknown>;
-  const n = (key: string) => Number(total[key] ?? 0);
-  return {
-    tracks: TRACKS.map((track) => {
-      const row = trackRows.find((candidate) => candidate.track === track);
-      return { track, published: Number(row?.published ?? 0), drafts: Number(row?.drafts ?? 0), minutes: Number(row?.minutes ?? 0) };
-    }),
-    totals: { published: n("published"), stale: n("stale"), completed: n("completed"), finished: n("finished"), mttr: total.mttr === null || total.mttr === undefined ? null : Number(total.mttr) },
-    running,
-    runbooks: books,
-    alerts: live,
-    services: serviceRows,
-    openIncidents,
-    changes: planned,
-    tasks: work,
-  };
+  return { running, changes: planned, tasks: work };
+}
+
+/** What a new workspace still lacks. Each entry is a link to the form that fixes it. */
+export async function getSetup() {
+  const result = await db.execute(sql`select
+    exists (select 1 from services) as services, exists (select 1 from monitors) as monitors, exists (select 1 from on_call_schedules) as oncall,
+    exists (select 1 from escalation_policies) as escalation, exists (select 1 from backup_jobs) as backups, exists (select 1 from runbooks where status = 'published') as runbooks`);
+  return result.rows[0] as Record<"services" | "monitors" | "oncall" | "escalation" | "backups" | "runbooks", boolean>;
 }
 
 /* ---------------------------------------------------------------- pulse */
@@ -345,6 +300,18 @@ export async function getDeck(userId: number, open: ReadonlySet<SectionKey>) {
  * query and only re-render when the stamp moves. A section that is switched
  * off for this person counts as empty.
  */
+const DUTY_TTL_MS = 30_000;
+let duty: { at: number; rows: Promise<{ schedule: string; person: string | null }[]> } | null = null;
+
+/** The same for everybody and asked for by every open tab, so one answer serves all for half a minute. */
+function whoIsOnCall() {
+  if (duty && Date.now() - duty.at < DUTY_TTL_MS) return duty.rows;
+  const rows = Promise.all([onCallNow(), listMemberOptions()]).then(([schedules, members]) => schedules.map(({ schedule, current }) => ({ schedule: schedule.name, person: members.find((member) => member.id === current?.userId)?.name ?? null })));
+  duty = { at: Date.now(), rows };
+  rows.catch(() => (duty = null));
+  return rows;
+}
+
 export async function getPulse(userId: number, open: ReadonlySet<SectionKey>) {
   const result = await db.execute(sql`
     select
@@ -353,6 +320,8 @@ export async function getPulse(userId: number, open: ReadonlySet<SectionKey>) {
       (select count(*)::int from changes where status = 'pending_approval') as approvals,
       (select count(*)::int from tasks where status <> 'done' and assignee_id = ${userId}) as tasks,
       (select count(*)::int from ${notifications} where user_id = ${userId} and read_at is null) as unread,
+      (select count(*)::int from monitors where active and state = 'down') as monitors_down,
+      (select count(*)::int from backup_jobs where active and health in ('failed', 'overdue')) as backups_bad,
       md5(concat_ws('|',
         (select concat(count(*), max(last_received_at), max(acknowledged_at), max(resolved_at), max(last_escalated_at)) from alerts where status <> 'resolved' or resolved_at > now() - interval '1 hour'),
         (select concat(count(*), max(updated_at)) from incidents),
@@ -363,17 +332,29 @@ export async function getPulse(userId: number, open: ReadonlySet<SectionKey>) {
         (select concat(count(*), max(updated_at)) from services),
         (select concat(count(*), max(updated_at)) from documents where visibility = 'team' or owner_id = ${userId}),
         (select concat(count(*), max(updated_at)) from sheets),
+        (select concat(count(*), max(updated_at), max(state_since), count(*) filter (where state = 'down')) from monitors),
+        (select concat(count(*), max(updated_at)) from slos),
+        (select concat(count(*), max(updated_at)) from deployments),
+        (select concat(count(*), max(updated_at)) from assets),
+        (select concat(count(*), max(updated_at), max(last_success_at), string_agg(health, '' order by id)) from backup_jobs),
+        (select concat(count(*), max(updated_at), string_agg(current_user_id::text, ',' order by id)) from on_call_schedules),
+        (select concat(count(*), max(id)) from on_call_overrides),
+        (select concat(count(*), max(updated_at)) from postmortems),
         (select concat(count(*), max(completed_at), string_agg(steps::text, '')) from runs where status = 'running' or completed_at > now() - interval '1 hour')
       )) as stamp
   `);
   const row = result.rows[0] as Record<string, unknown>;
   const n = (key: string, section?: SectionKey) => (section && !open.has(section) ? 0 : Number(row[key] ?? 0));
+  const onCall = open.has("oncall") ? (await whoIsOnCall()).slice(0, 3) : [];
   return {
     firing: n("firing", "alerts"),
     incidents: n("incidents", "incidents"),
     approvals: n("approvals", "changes"),
     tasks: n("tasks", "tasks"),
     unread: n("unread"),
+    monitorsDown: n("monitors_down", "monitors"),
+    backupsBad: n("backups_bad", "backups"),
+    onCall,
     stamp: String(row.stamp),
   };
 }

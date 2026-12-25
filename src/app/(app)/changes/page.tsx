@@ -80,7 +80,7 @@ export default async function ChangesPage({ searchParams }: { searchParams: Prom
             <tbody>
               {changes.map((change) => (
                 <tr key={change.id}>
-                  <td className="extra figure whitespace-nowrap text-[13.5px]">{change.ref}</td>
+                  <td className="extra figure whitespace-nowrap text-[13px]">{change.ref}</td>
                   <td className="max-w-[380px]">
                     <Link href={`/changes/${change.id}`} className="block font-medium hover:underline">
                       {change.title}

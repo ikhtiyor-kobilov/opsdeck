@@ -4,7 +4,7 @@ import { DayBars } from "@/components/day-bars";
 import { PrintButton } from "@/components/print-button";
 import { SectionLink } from "@/components/section-link";
 import { EmptyState, PageHeader, Panel, PanelHeader, Readouts } from "@/components/ui";
-import { sourceName } from "@/lib/ops/service-board";
+import { alertText, sourceName } from "@/lib/ops/service-board";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { getReport } from "@/lib/ops/queries";
@@ -87,7 +87,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                   <tr key={`${row.source}:${row.title}`}>
                     <td className="font-medium">
                       <SectionLink href={`/alerts?state=all&q=${encodeURIComponent(row.title)}`} className="hover:underline">
-                        {row.title}
+                        {alertText(row.title, row.source, locale, t)}
                       </SectionLink>
                     </td>
                     <td className="extra">{sourceName(row.source, t)}</td>

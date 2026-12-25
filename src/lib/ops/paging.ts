@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { alerts, escalationPolicies, services, users, type Alert, type EscalationStep, type User } from "@/db/schema";
 import { background } from "@/lib/background";
@@ -6,6 +6,8 @@ import { baseUrl } from "@/lib/base-url";
 import { isLocale, translate } from "@/lib/dictionaries";
 import { notifyUsers } from "@/lib/notifications";
 import { dueSteps, parseTarget, stepsFor } from "@/lib/ops/escalation";
+import { alertText } from "@/lib/ops/service-board";
+import { onDutyUser } from "@/lib/ops/oncall-store";
 import { getSettings } from "@/lib/settings";
 import { escapeHtml, sendTelegramMessage, wantsTelegram } from "@/lib/telegram";
 
@@ -23,10 +25,11 @@ const recipientColumns = {
 async function resolveRecipients(target: string): Promise<Recipient[]> {
   const parsed = parseTarget(target);
   if (!parsed || parsed.type === "channel") return [];
-  if (parsed.type === "user") {
-    return db.select(recipientColumns).from(users).where(and(eq(users.active, true), eq(users.id, parsed.userId)));
-  }
-  return db.select(recipientColumns).from(users).where(and(eq(users.active, true), sql`${users.role}::text = ${parsed.role}`));
+  const userId = parsed.type === "user" ? parsed.userId : parsed.type === "schedule" ? await onDutyUser(parsed.scheduleId) : null;
+  if (userId !== null) return db.select(recipientColumns).from(users).where(and(eq(users.active, true), eq(users.id, userId)));
+  // A gap in the schedule must not swallow the page.
+  const role = parsed.type === "role" ? parsed.role : "admin";
+  return db.select(recipientColumns).from(users).where(and(eq(users.active, true), sql`${users.role}::text = ${role}`));
 }
 
 const ICON = { critical: "🔴", warning: "🟠", info: "🔵" } as const;
@@ -37,10 +40,10 @@ async function page(alert: Alert, steps: EscalationStep[], level: number) {
 
   await notifyUsers(
     recipients.map((r) => r.id),
-    (t) => ({
+    (t, locale) => ({
       kind: "alert",
-      title: `${t(`al.sev.${alert.severity}`)}: ${alert.title}`,
-      body: level > 0 ? t("n.escalated", { level: level + 1 }) : alert.description,
+      title: `${t(`al.sev.${alert.severity}`)}: ${alertText(alert.title, alert.source, locale, t)}`,
+      body: level > 0 ? t("n.escalated", { level: level + 1 }) : alert.description && alertText(alert.description, alert.source, locale, t),
       href: `/alerts?focus=${alert.id}`,
       icon: "alert",
     }),
@@ -58,10 +61,11 @@ async function page(alert: Alert, steps: EscalationStep[], level: number) {
     await Promise.all(
       [...chats].map(([chat, rawLocale]) => {
         const locale = isLocale(rawLocale) ? rawLocale : "uz";
+        const say = (text: string) => escapeHtml(alertText(text, alert.source, locale, (key) => translate(locale, key)).slice(0, 600));
         const lines = [
-          `${ICON[alert.severity]} <b>${escapeHtml(alert.title)}</b>`,
+          `${ICON[alert.severity]} <b>${say(alert.title)}</b>`,
           service ? escapeHtml(service.name) : null,
-          alert.description ? escapeHtml(alert.description.slice(0, 600)) : null,
+          alert.description ? say(alert.description) : null,
           level > 0 ? translate(locale, "n.escalated", { level: level + 1 }) : null,
           escapeHtml(`${baseUrl()}/alerts?focus=${alert.id}`),
         ].filter(Boolean);
@@ -71,6 +75,16 @@ async function page(alert: Alert, steps: EscalationStep[], level: number) {
       }),
     );
   });
+}
+
+/** The steps of an alert, from its policy or from the on-call schedule of its service. */
+export async function loadRouting() {
+  const [policies, rows] = await Promise.all([
+    db.select().from(escalationPolicies).where(eq(escalationPolicies.active, true)),
+    db.select({ id: services.id, scheduleId: services.scheduleId }).from(services).where(isNotNull(services.scheduleId)),
+  ]);
+  const scheduleOf = new Map(rows.map((row) => [row.id, row.scheduleId]));
+  return (alert: Pick<Alert, "severity" | "serviceId">) => stepsFor(alert, policies, alert.serviceId === null ? null : (scheduleOf.get(alert.serviceId) ?? null));
 }
 
 /**
@@ -86,11 +100,11 @@ export async function runEscalations(onlyIds?: number[]) {
     .limit(500);
   if (firing.length === 0) return 0;
 
-  const policies = await db.select().from(escalationPolicies).where(eq(escalationPolicies.active, true));
+  const stepsOf = await loadRouting();
   const now = new Date();
   let paged = 0;
   for (const alert of firing) {
-    const due = dueSteps(stepsFor(alert, policies), alert.escalationLevel, alert.firingSince, now);
+    const due = dueSteps(stepsOf(alert), alert.escalationLevel, alert.firingSince, now);
     if (due.length === 0) continue;
     const [claimed] = await db
       .update(alerts)

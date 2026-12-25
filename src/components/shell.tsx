@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   Bell,
+  ChevronRight,
   BellRing,
   CheckCheck,
   LayoutDashboard,
@@ -14,6 +15,7 @@ import {
   Menu,
   Moon,
   PanelLeft,
+  Plus,
   Search,
   Settings2,
   SlidersHorizontal,
@@ -36,7 +38,7 @@ import { LOCALES, LOCALE_META, type Locale } from "@/lib/dictionaries";
 import type { SessionUser } from "@/lib/auth";
 import type { Pulse } from "@/lib/ops/queries";
 import type { SearchHit } from "@/lib/ops/search";
-import { SECTION_GROUPS, type SectionGroup, type SectionKey } from "@/lib/sections";
+import { SECTION_GROUPS, menuSections, sectionFamily, type SectionGroup, type SectionKey } from "@/lib/sections";
 import type { Density, Effects } from "@/lib/preferences";
 import { SIDEBAR_COOKIE, applyLook, applyTheme, type Theme } from "@/lib/theme";
 import { formatInZone } from "@/lib/time";
@@ -54,21 +56,29 @@ function useLook(effects: Effects, density: Density) {
 
 /* ------------------------------------------------------------ navigation */
 
-type NavItem = { href: string; label: string; icon: ReactNode; count?: number; urgent?: boolean };
+type NavItem = { href: string; label: string; icon: ReactNode; count?: number; urgent?: boolean; family?: string[] };
+
+const URGENT = new Set<SectionKey>(["alerts", "monitors", "backups"]);
+const under = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
 function useNavigation(): { title: string; items: NavItem[] }[] {
   const { t } = useI18n();
   const { pulse } = usePulse();
   const { shown, can } = useConsole();
-  const counts: Partial<Record<SectionKey, number>> = { tasks: pulse.tasks, incidents: pulse.incidents, alerts: pulse.firing, changes: can.approve ? pulse.approvals : 0 };
+  const counts: Partial<Record<SectionKey, number>> = { tasks: pulse.tasks, incidents: pulse.incidents, alerts: pulse.firing, changes: can.approve ? pulse.approvals : 0, monitors: pulse.monitorsDown, backups: pulse.backupsBad };
   const groups = (Object.keys(SECTION_GROUPS) as SectionGroup[]).map((group) => ({
     title: t(`nav.${group}`),
-    items: [
-      ...(group === "work" ? [{ href: "/", label: t("nav.deck"), icon: <LayoutDashboard size={ICON} /> }] : []),
-      ...SECTION_GROUPS[group].filter((key) => shown.has(key)).map((key) => ({ href: `/${key}`, label: t(`nav.${key}`), icon: <SectionIcon section={key} size={ICON} />, count: counts[key], urgent: key === "alerts" })),
-    ],
+    items: menuSections(SECTION_GROUPS[group], shown).map((key) => ({
+      href: `/${key}`,
+      label: t(`nav.${key}`),
+      icon: <SectionIcon section={key} size={ICON} />,
+      count: counts[key],
+      urgent: URGENT.has(key),
+      family: sectionFamily(key).map((member) => `/${member}`),
+    })),
   }));
   return [
+    { title: "", items: [{ href: "/", label: t("nav.deck"), icon: <LayoutDashboard size={ICON} /> }] },
     ...groups.filter((group) => group.items.length > 0),
     {
       title: t("nav.system"),
@@ -78,6 +88,7 @@ function useNavigation(): { title: string; items: NavItem[] }[] {
 }
 
 function Sidebar({ compact, name, onNavigate }: { compact?: boolean; name: string; onNavigate?: () => void }) {
+  const { t } = useI18n();
   const pathname = usePathname();
   const sections = useNavigation();
   return (
@@ -85,13 +96,13 @@ function Sidebar({ compact, name, onNavigate }: { compact?: boolean; name: strin
       <Link href="/" onClick={onNavigate} className={cn("flex h-14 shrink-0 items-center border-b border-line", compact ? "justify-center" : "px-5")}>
         <Brand size={28} showWordmark={!compact} name={name} />
       </Link>
-      <nav className="flex-1 space-y-5 overflow-y-auto py-3 pl-3 pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+      <nav aria-label={t("common.menu")} className="flex-1 space-y-4 overflow-y-auto py-3 pl-3 pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
         {sections.map((section) => (
           <div key={section.title}>
-            {compact ? <div className="mx-2 mb-2 border-t border-line first:hidden" /> : <p className="mb-1.5 px-2.5 text-[12px] font-medium text-faint">{section.title}</p>}
-            <ul className="space-y-0.5">
+            {!section.title ? null : compact ? <div className="mx-2 mb-2 border-t border-line" /> : <p className="mb-1 px-2.5 text-[12px] font-medium text-faint">{section.title}</p>}
+            <ul className="space-y-px">
               {section.items.map((item) => {
-                const active = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(`${item.href}/`);
+                const active = item.href === "/" ? pathname === "/" : (item.family ?? [item.href]).some((href) => under(pathname, href));
                 return (
                   <li key={item.href}>
                     <Link href={item.href} onClick={onNavigate} data-active={active} aria-current={active ? "page" : undefined} title={compact ? item.label : undefined} className={cn("nav-item relative", compact && "justify-center px-0")}>
@@ -116,11 +127,89 @@ function Sidebar({ compact, name, onNavigate }: { compact?: boolean; name: strin
           </div>
         ))}
       </nav>
+      {compact ? null : <OnDuty onNavigate={onNavigate} />}
     </div>
   );
 }
 
+/** Who picks up the phone right now. The first thing anybody asks when something breaks. */
+function OnDuty({ onNavigate }: { onNavigate?: () => void }) {
+  const { t } = useI18n();
+  const { pulse } = usePulse();
+  if (pulse.onCall.length === 0) return null;
+  return (
+    <Link href="/oncall" onClick={onNavigate} className="block border-t border-line px-5 py-3 transition-colors hover:bg-surface-2">
+      <span className="block text-[12px] text-faint">{t("oc.now")}</span>
+      {pulse.onCall.map((row) => (
+        <span key={row.schedule} className="mt-1 flex items-baseline justify-between gap-3 text-[13px]">
+          <span className={cn("truncate font-medium", !row.person && "text-danger")}>{row.person ?? t("oc.nobody")}</span>
+          <span className="max-w-[45%] shrink-0 truncate text-muted">{row.schedule}</span>
+        </span>
+      ))}
+    </Link>
+  );
+}
+
 /* ---------------------------------------------------------------- topbar */
+
+/** Where this page belongs. The page's own heading says the rest. */
+function Crumb() {
+  const pathname = usePathname();
+  const sections = useNavigation();
+  const here = sections.find((section) => section.title && section.items.some((item) => (item.family ?? [item.href]).some((href) => under(pathname, href))));
+  const item = here?.items.find((entry) => (entry.family ?? [entry.href]).some((href) => under(pathname, href)));
+  if (!here || !item) return null;
+  return (
+    <p className="hidden min-w-0 items-center gap-2 text-[13px] text-muted xl:flex">
+      <span className="truncate">{here.title}</span>
+      <ChevronRight size={14} className="shrink-0 text-faint" />
+      <Link href={item.href} className="truncate text-ink hover:underline">
+        {item.label}
+      </Link>
+    </p>
+  );
+}
+
+/** Everything a person can start from anywhere. Shared by the button and the palette. */
+function useCreate(): { href: string; label: string; section: SectionKey }[] {
+  const { t } = useI18n();
+  const { open, can } = useConsole();
+  const all: { section: SectionKey; can: boolean; href: string; label: string }[] = [
+    { section: "incidents", can: can.incident, href: "/incidents/new", label: t("inc.declare") },
+    { section: "changes", can: can.change, href: "/changes?new=1", label: t("ch.new") },
+    { section: "deployments", can: can.deployment, href: "/deployments?new=1", label: t("dep.new") },
+    { section: "tasks", can: can.task, href: "/tasks?new=1", label: t("tk.new") },
+    { section: "monitors", can: can.monitor, href: "/monitors?new=1", label: t("mon.new") },
+    { section: "assets", can: can.asset, href: "/assets?new=1", label: t("as.new") },
+    { section: "runbooks", can: can.runbook, href: "/runbooks/new", label: t("rb.new") },
+    { section: "documents", can: can.document, href: "/documents/new", label: t("doc.new") },
+  ];
+  return all.filter((item) => item.can && open.has(item.section));
+}
+
+function CreateMenu() {
+  const { t } = useI18n();
+  const items = useCreate();
+  const [open, setOpen] = useState(false);
+  const ref = useDismiss(useCallback(() => setOpen(false), []), open);
+  if (items.length === 0) return null;
+  return (
+    <div className="relative max-sm:hidden" ref={ref}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="btn btn-primary">
+        <Plus size={ICON} /> {t("common.create")}
+      </button>
+      {open ? (
+        <div className="panel panel-solid absolute right-0 z-40 mt-2 w-64 animate-pop p-1.5">
+          {items.map((item) => (
+            <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className="nav-item">
+              <SectionIcon section={item.section} size={ICON} /> {item.label}
+            </Link>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 /** Tashkent for everybody, whatever zone the account uses for its records. */
 function Clock() {
@@ -133,8 +222,8 @@ function Clock() {
     return () => clearInterval(id);
   }, []);
   return (
-    <div className="mr-2 hidden shrink-0 items-baseline gap-2 whitespace-nowrap text-[13px] text-muted md:flex">
-      <span>{t("common.tashkent")}</span>
+    <div className="mr-1 flex shrink-0 items-baseline gap-2 whitespace-nowrap text-[13px] text-muted sm:mr-2">
+      <span className="max-md:sr-only">{t("common.tashkent")}</span>
       <span className="figure text-[14px] text-ink">{now ? formatInZone(now, "Asia/Tashkent", "time") : "--:--"}</span>
     </div>
   );
@@ -281,7 +370,7 @@ function UserMenu({ user, roleLabel, initialTheme, statusPage }: { user: Session
       {open ? (
         <div className="panel panel-solid absolute right-0 z-40 mt-2 w-64 animate-pop">
           <div className="border-b border-line px-4 py-3">
-            <p className="truncate text-[15px] font-semibold">{user.name}</p>
+            <p className="truncate text-[14px] font-semibold">{user.name}</p>
             <p className="truncate text-[13px] text-muted">{roleLabel}</p>
           </div>
           <div className="space-y-2 border-b border-line p-3">
@@ -324,10 +413,12 @@ function UserMenu({ user, roleLabel, initialTheme, statusPage }: { user: Session
 type Shortcut = { letter: string; href: string; label: string; section?: SectionKey };
 const SHORTCUTS: Shortcut[] = [
   { letter: "D", href: "/", label: "nav.deck" },
+  { letter: "A", href: "/alerts", label: "nav.alerts", section: "alerts" },
+  { letter: "S", href: "/services", label: "nav.services", section: "services" },
+  { letter: "M", href: "/monitors", label: "nav.monitors", section: "monitors" },
+  { letter: "R", href: "/runbooks", label: "nav.runbooks", section: "runbooks" },
   { letter: "T", href: "/tasks", label: "nav.tasks", section: "tasks" },
   { letter: "N", href: "/notes", label: "nav.notes", section: "notes" },
-  { letter: "R", href: "/runbooks", label: "nav.runbooks", section: "runbooks" },
-  { letter: "X", href: "/sheets", label: "nav.sheets", section: "sheets" },
   { letter: "I", href: "/incidents/new", label: "inc.declare", section: "incidents" },
 ];
 
@@ -340,8 +431,10 @@ function useShortcuts() {
 function Palette({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const router = useRouter();
+  const { shown: openKeys } = useConsole();
   const sections = useNavigation();
   const shortcuts = useShortcuts();
+  const create = useCreate();
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<{ query: string; hits: SearchHit[] }>({ query: "", hits: [] });
   const [cursor, setCursor] = useState(0);
@@ -370,10 +463,12 @@ function Palette({ onClose }: { onClose: () => void }) {
     };
   }, [text]);
 
-  const pages = sections
-    .flatMap((section) => section.items)
-    .filter((item) => item.label.toLowerCase().includes(text.toLowerCase()))
-    .map((item) => ({ key: item.href, href: item.href, title: item.label, hint: null as string | null, kind: "page" }));
+  const named = (kind: string, items: { href: string; label: string }[]) =>
+    items.filter((item) => item.label.toLowerCase().includes(text.toLowerCase())).map((item) => ({ key: `${kind}${item.href}`, href: item.href, title: item.label, hint: null as string | null, kind }));
+  const pages = [
+    ...named("page", [...sections.flatMap((section) => section.items), ...[...openKeys].filter((key) => sectionFamily(key)[0] !== key).map((key) => ({ href: `/${key}`, label: t(`nav.${key}`) }))]),
+    ...named("action", create),
+  ];
   // Results of the previous words stay visible while the next ones load, but Enter must not open one of them.
   const hits = text.length >= 2 ? found.hits.map((hit, index) => ({ ...hit, key: `${hit.kind}-${index}` })) : [];
   const rows = [...hits, ...pages];
@@ -433,7 +528,7 @@ function Palette({ onClose }: { onClose: () => void }) {
             <button type="button" tabIndex={-1} onMouseMove={() => setCursor(index)} onClick={() => go(row.href)} className={cn("flex w-full items-baseline gap-3 rounded-control px-3 py-2.5 text-left", index === active && "bg-accent text-accent-ink")}>
               <span className={cn("label w-20 shrink-0 truncate", index === active && "text-accent-ink")}>{t(`cmd.kind.${row.kind}`)}</span>
               <span className="min-w-0 flex-1 truncate text-[14px]">{row.title}</span>
-              {row.hint ? <span className={cn("figure shrink-0 text-[12.5px]", index !== active && "text-muted")}>{row.hint}</span> : null}
+              {row.hint ? <span className={cn("figure shrink-0 text-[12px]", index !== active && "text-muted")}>{row.hint}</span> : null}
             </button>
           </li>
         ))}
@@ -556,7 +651,8 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
           <button type="button" onClick={toggleCompact} aria-pressed={compact} className="hidden rounded-control p-2 text-muted transition-colors hover:bg-surface-2 hover:text-ink lg:block" aria-label={t("common.toggleSidebar")}>
             <PanelLeft size={18} />
           </button>
-          <button type="button" onClick={() => setPalette(true)} aria-label={t("common.search")} className="btn btn-ghost gap-2.5 px-2.5 text-muted sm:w-72 sm:min-w-32 sm:shrink">
+          <Crumb />
+          <button type="button" onClick={() => setPalette(true)} aria-label={t("common.search")} className="btn btn-ghost gap-2.5 px-2.5 text-muted sm:w-64 sm:min-w-32 sm:shrink">
             <Search size={ICON} />
             <span className="hidden flex-1 text-left sm:inline">{t("common.search")}</span>
             <span className="hidden sm:inline">
@@ -565,12 +661,13 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
           </button>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Clock />
+            <CreateMenu />
             {open.has("alerts") ? <AlarmIndicator /> : null}
             <Notifications />
             <UserMenu user={user} roleLabel={roleLabel} initialTheme={theme} statusPage={statusPage} />
           </div>
         </header>
-        <main id="main" className="enter mx-auto w-full max-w-[1440px] flex-1 px-3 py-5 sm:px-6 sm:py-7">
+        <main id="main" className="enter mx-auto w-full max-w-[1560px] flex-1 px-3 py-5 sm:px-6 sm:py-6">
           {children}
         </main>
       </div>

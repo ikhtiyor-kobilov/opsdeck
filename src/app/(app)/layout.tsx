@@ -41,6 +41,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
         document: hasPermission(user.role, "document:write"),
         sheet: hasPermission(user.role, "sheet:write"),
         runbook: hasPermission(user.role, "content:write"),
+        change: hasPermission(user.role, "change:request"),
+        deployment: hasPermission(user.role, "deployment:write"),
+        monitor: hasPermission(user.role, "monitor:manage"),
+        asset: hasPermission(user.role, "asset:write"),
       }}
     >
       {children}

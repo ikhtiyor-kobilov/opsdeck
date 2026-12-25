@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Loader2, Plus } from "lucide-react";
 import { ActionButton, DateTimeInput, ErrorNote, Field, IdSelect, Sheet, SheetForm, useAction } from "@/components/form";
+import { useNewForm } from "@/components/hooks";
 import { useI18n } from "@/components/i18n-provider";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { SectionLink } from "@/components/section-link";
@@ -47,7 +48,7 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
 
   if (readOnly && task) {
     return (
-      <div className="space-y-3 p-5 text-[15px]">
+      <div className="space-y-3 p-5 text-[14px]">
         <p className="figure text-[14px] text-muted">{task.ref}</p>
         <p className="font-medium">{task.title}</p>
         {task.description ? <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(task.description, calloutLabels(t)) }} /> : null}
@@ -86,7 +87,7 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
         </p>
       ) : null}
       <Field label={t("tk.title")}>
-        <input autoFocus={!task} required minLength={3} maxLength={200} className="input text-[15px]" value={form.title} onChange={(event) => set({ title: event.target.value })} />
+        <input autoFocus={!task} required minLength={3} maxLength={200} className="input text-[14px]" value={form.title} onChange={(event) => set({ title: event.target.value })} />
       </Field>
       <div>
         <p className="label mb-1">{t("common.description")}</p>
@@ -142,21 +143,16 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
   );
 }
 
-export function NewTask({ members, defaults, label, startOpen = false }: { members: Member[]; defaults?: Defaults; label?: string; startOpen?: boolean }) {
+export function NewTask({ members }: { members: Member[] }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(startOpen);
-  const close = () => {
-    setOpen(false);
-    // Reloading the page must not open the form again.
-    if (startOpen) window.history.replaceState(null, "", "/tasks");
-  };
+  const form = useNewForm();
   return (
     <>
-      <button type="button" className={label ? "btn btn-ghost btn-sm" : "btn btn-primary"} onClick={() => setOpen(true)}>
-        <Plus size={16} /> {label ?? t("tk.new")}
+      <button type="button" className="btn btn-primary" onClick={form.show}>
+        <Plus size={16} /> {t("tk.new")}
       </button>
-      <Sheet open={open} onClose={close} title={t("tk.new")}>
-        <TaskForm task={null} defaults={defaults} members={members} onDone={close} />
+      <Sheet open={form.open} onClose={form.close} title={t("tk.new")}>
+        <TaskForm task={null} members={members} onDone={form.close} />
       </Sheet>
     </>
   );
@@ -230,7 +226,7 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
               onDrop={() => void drop(status)}
               className={cn("rounded-panel border border-line bg-canvas-2/60 p-2", over === status && "border-accent bg-accent/10")}
             >
-              <h2 className="flex items-baseline justify-between px-2 pb-2 pt-1 text-[15px]">
+              <h2 className="flex items-baseline justify-between px-2 pb-2 pt-1 text-[14px]">
                 {t(`tk.status.${status}`)} <span className="figure text-[14px] text-muted">{cards.length}</span>
               </h2>
               <ul className="min-h-16 space-y-2">
@@ -240,11 +236,11 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
                     <li key={task.id} draggable={canManage} onDragStart={() => setDragging(task.id)} onDragEnd={() => setDragging(null)} className={cn("panel", dragging === task.id && "opacity-40", canManage && "cursor-grab")}>
                       <button type="button" onClick={() => setSelected(task.id)} className="block w-full px-3 py-2.5 text-left hover:bg-surface-2">
                         <span className="flex items-center gap-2 text-[13px] text-muted">
-                          <span className={cn("figure rounded-tag px-1.5 text-[12.5px]", PRIORITY[task.priority])}>{task.priority.toUpperCase()}</span>
-                          <span className="figure text-[12.5px]">{task.ref}</span>
+                          <span className={cn("figure rounded-tag px-1.5 text-[12px]", PRIORITY[task.priority])}>{task.priority.toUpperCase()}</span>
+                          <span className="figure text-[12px]">{task.ref}</span>
                           {task.kind !== "task" ? <span className="truncate">{t(`tk.kind.${task.kind}`)}</span> : null}
                         </span>
-                        <span className={cn("mt-1 block text-[14.5px] font-medium leading-snug", task.status === "done" && "text-muted line-through")}>{task.title}</span>
+                        <span className={cn("mt-1 block text-[14px] font-medium leading-snug", task.status === "done" && "text-muted line-through")}>{task.title}</span>
                         <span className="mt-2 flex items-center gap-2 text-[13px] text-muted">
                           {task.assigneeName ? <Avatar name={task.assigneeName} accent={task.assigneeAccent} size={20} /> : null}
                           <span className="min-w-0 flex-1 truncate">{task.assigneeName ?? t("tk.unassigned")}</span>

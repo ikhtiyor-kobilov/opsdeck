@@ -41,6 +41,9 @@ export const serviceInputSchema = z.object({
   repoUrl: link,
   dashboardUrl: link,
   logsUrl: link,
+  scheduleId: z.number().int().positive().nullable().optional(),
+  /** Services this one cannot work without. */
+  dependsOn: z.array(z.number().int().positive()).max(50).optional(),
 });
 
 export const incidentInputSchema = z.object({

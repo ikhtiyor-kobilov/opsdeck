@@ -14,6 +14,7 @@ import { baseUrl } from "@/lib/base-url";
 import { getI18n } from "@/lib/i18n";
 import { FALLBACK_STEPS } from "@/lib/ops/escalation";
 import { listAlertSources, listMemberOptions, listPolicies } from "@/lib/ops/queries";
+import { loadScheduleOptions } from "@/lib/ops/oncall-store";
 import { listServiceOptions } from "@/lib/queries";
 import { ROLE_KEYS, canWrite } from "@/lib/rbac";
 import { WEBHOOK_EVENTS } from "@/lib/webhooks";
@@ -36,8 +37,8 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     const [sources, services] = await Promise.all([listAlertSources(), listServiceOptions()]);
     content = <AlertSources sources={sources} services={services} endpoint={`${baseUrl()}/api/ingest`} />;
   } else if (tab === "escalation") {
-    const [policies, services, members] = await Promise.all([listPolicies(), listServiceOptions(), listMemberOptions()]);
-    content = <EscalationPolicies policies={policies} services={services} members={members} roles={ROLE_KEYS.map((key) => ({ key, label: t(`role.${key}`) }))} fallback={FALLBACK_STEPS} />;
+    const [policies, services, members, schedules] = await Promise.all([listPolicies(), listServiceOptions(), listMemberOptions(), loadScheduleOptions()]);
+    content = <EscalationPolicies policies={policies} services={services} members={members} schedules={schedules} roles={ROLE_KEYS.map((key) => ({ key, label: t(`role.${key}`) }))} fallback={FALLBACK_STEPS} />;
   } else if (tab === "webhooks") {
     const hooks = await db.select().from(webhooks).orderBy(desc(webhooks.createdAt));
     content = <WebhookManager hooks={hooks.map(({ secret: _secret, ...hook }) => hook)} events={[...WEBHOOK_EVENTS]} />;

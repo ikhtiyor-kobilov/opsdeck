@@ -47,8 +47,8 @@ export function FileDrop() {
     >
       <Upload size={24} className="shrink-0 text-accent" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-semibold">{t("fl.drop")}</p>
-        <p className="text-[13.5px] text-muted">{t("fl.dropHint")}</p>
+        <p className="text-[14px] font-semibold">{t("fl.drop")}</p>
+        <p className="text-[13px] text-muted">{t("fl.dropHint")}</p>
         {errors.map((error) => (
           <ErrorNote key={error} className="mt-2">
             {error}

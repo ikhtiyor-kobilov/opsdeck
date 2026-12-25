@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Download } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
 import { NewTask, TaskBoard } from "@/components/task-manager";
+import { SectionTabs } from "@/components/section-tabs";
 import { PageHeader } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -19,7 +20,7 @@ const WEEK = 7 * 86_400_000;
 
 export default async function TasksPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; assignee?: string; open?: string; new?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("tasks")]);
-  const { open, new: create, ...filter } = params;
+  const { open, new: _form, ...filter } = params;
   const openId = isId(Number(open)) ? Number(open) : null;
   const [listed, members] = await Promise.all([listTasks({ ...filter, doneSince: new Date(new Date().getTime() - WEEK) }), listMemberOptions()]);
   // A linked task opens even if the filters or its age keep it off the board.
@@ -36,10 +37,11 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
             <a href={`/api/export/tasks?${query}`} className="btn btn-ghost" download>
               <Download size={16} /> CSV
             </a>
-            {canManage ? <NewTask members={members} startOpen={create === "1"} /> : null}
+            {canManage ? <NewTask members={members} /> : null}
           </>
         }
       />
+      <SectionTabs section="tasks" />
       <FilterBar
         placeholder={t("tk.search")}
         ignore={["open", "new"]}

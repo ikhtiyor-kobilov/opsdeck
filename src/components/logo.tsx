@@ -15,7 +15,7 @@ export function Brand({ size = 32, showWordmark = true, name, className }: { siz
       <Logo size={size} />
       {showWordmark ? (
         <span className="min-w-0">
-          <span className="block font-display text-[14px] font-semibold leading-none tracking-[-0.02em]">OpsCraft</span>
+          <span className="block text-[14px] font-semibold leading-none tracking-[-0.02em]">OpsCraft</span>
           {name ? <span className="mt-1.5 block truncate text-[12px] leading-none text-muted">{name}</span> : null}
         </span>
       ) : null}

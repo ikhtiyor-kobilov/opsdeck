@@ -4,6 +4,8 @@ import { activityLog } from "@/db/schema";
 import { apiError, withAuth } from "@/lib/api";
 import { toCsv } from "@/lib/csv";
 import { listIncidents, listRunbooks } from "@/lib/queries";
+import { listAssets } from "@/lib/ops/assets";
+import { listDeployments } from "@/lib/ops/deployments";
 import { listAlerts, listChanges, listTasks } from "@/lib/ops/queries";
 import { hasPermission } from "@/lib/rbac";
 
@@ -35,6 +37,14 @@ export const GET = withAuth(async ({ user, request, params }) => {
     incidents: {
       columns: ["ref", "title", "severity", "status", "serviceName", "commanderName", "detectedAt", "resolvedAt", "impact"],
       rows: () => listIncidents({ q: query.q, status: query.status, severity: query.severity }),
+    },
+    assets: {
+      columns: ["name", "kind", "status", "environment", "addresses", "os", "cpuCores", "memoryMb", "diskGb", "provider", "location", "serial", "ownerTeam", "serviceName", "supportEndsOn", "patchedAt", "pendingUpdates", "rebootRequired", "reportedAt", "issues", "tags"],
+      rows: () => listAssets(query),
+    },
+    deployments: {
+      columns: ["serviceName", "environment", "version", "status", "startedAt", "finishedAt", "committedAt", "commitSha", "actorName", "unplanned", "changeRef", "incidentRef", "url", "note"],
+      rows: () => listDeployments({ environment: query.environment, service: query.service, limit: LIMIT }),
     },
     activity: {
       columns: ["createdAt", "actorName", "verb", "entity", "entityId", "summary"],

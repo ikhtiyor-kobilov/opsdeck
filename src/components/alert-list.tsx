@@ -9,7 +9,7 @@ import { useI18n } from "@/components/i18n-provider";
 import { SectionLink } from "@/components/section-link";
 import { Elapsed, Time } from "@/components/time";
 import { Chip, EmptyState, Panel } from "@/components/ui";
-import { sourceName } from "@/lib/ops/service-board";
+import { alertText, sourceName } from "@/lib/ops/service-board";
 import { SEVERITIES } from "@/lib/ops/options";
 import type { AlertRow } from "@/lib/ops/queries";
 import { ALERT_SEVERITY, ALERT_STATUS, cn } from "@/lib/utils";
@@ -17,7 +17,7 @@ import { ALERT_SEVERITY, ALERT_STATUS, cn } from "@/lib/utils";
 type RunbookLink = { id: number; slug: string; title: string; serviceId: number | null };
 
 function Details({ alert, runbooks, canManage, canIncident }: { alert: AlertRow; runbooks: RunbookLink[]; canManage: boolean; canIncident: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const labels = Object.entries(alert.labels);
   const facts: [string, React.ReactNode][] = [
     [t("al.started"), <Time key="s" value={alert.startsAt} />],
@@ -30,7 +30,7 @@ function Details({ alert, runbooks, canManage, canIncident }: { alert: AlertRow;
 
   return (
     <div className="space-y-4 border-t border-line bg-surface-2/60 px-4 py-4">
-      {alert.description ? <p className="max-w-[80ch] whitespace-pre-line text-[15px]">{alert.description}</p> : null}
+      {alert.description ? <p className="max-w-[80ch] whitespace-pre-line text-[14px]">{alertText(alert.description, alert.source, locale, t)}</p> : null}
       <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
         <dl className="grid grid-cols-[auto_1fr] content-start gap-x-4 gap-y-1 text-[14px]">
           {facts.map(([label, value]) => (
@@ -91,7 +91,8 @@ function Details({ alert, runbooks, canManage, canIncident }: { alert: AlertRow;
 }
 
 export function AlertList({ alerts, runbooks, focus, canManage, canIncident, hasSources, canConfigure, filtered }: { alerts: AlertRow[]; runbooks: RunbookLink[]; focus: number | null; canManage: boolean; canIncident: boolean; hasSources: boolean; canConfigure: boolean; filtered: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const say = (text: string, alert: AlertRow) => alertText(text, alert.source, locale, t);
   const { run, pending, error } = useAction();
   const [open, setOpen] = useState<number | null>(focus);
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -149,7 +150,7 @@ export function AlertList({ alerts, runbooks, focus, canManage, canIncident, has
                 {canManage ? (
                   <input
                     type="checkbox"
-                    aria-label={alert.title}
+                    aria-label={say(alert.title, alert)}
                     className="size-[18px]"
                     disabled={alert.status === "resolved"}
                     checked={picked.has(alert.id)}
@@ -163,13 +164,13 @@ export function AlertList({ alerts, runbooks, focus, canManage, canIncident, has
                 <Chip className={cn(ALERT_SEVERITY[alert.severity], "min-w-24 justify-center")}>{t(`al.sev.${alert.severity}`)}</Chip>
                 <button type="button" onClick={() => setOpen(open === alert.id ? null : alert.id)} aria-expanded={open === alert.id} className="flex min-w-0 flex-1 basis-60 items-center gap-2 text-left">
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-medium sm:truncate">{alert.title}</span>
+                    <span className="block text-[14px] font-medium sm:truncate">{say(alert.title, alert)}</span>
                     <span className="block truncate text-[13px] text-muted">{[alert.serviceName, sourceName(alert.source, t)].filter(Boolean).join(", ")}</span>
                   </span>
                   <ChevronDown size={17} className={cn("shrink-0 text-muted transition-transform", open === alert.id && "rotate-180")} />
                 </button>
                 <Chip className={cn(ALERT_STATUS[alert.status], "justify-center sm:min-w-28")}>{t(`al.status.${alert.status}`)}</Chip>
-                <Elapsed since={alert.firingSince} until={alert.resolvedAt} className="figure text-[14.5px] sm:w-[74px] sm:text-right" />
+                <Elapsed since={alert.firingSince} until={alert.resolvedAt} className="figure text-[14px] sm:w-[74px] sm:text-right" />
                 {canManage ? <span className="flex justify-end max-sm:ml-auto sm:w-24">{alert.status === "firing" ? <AlertActions id={alert.id} status="firing" compact /> : null}</span> : null}
               </div>
               {open === alert.id ? <Details alert={alert} runbooks={runbooks.filter((runbook) => runbook.serviceId === alert.serviceId)} canManage={canManage} canIncident={canIncident} /> : null}

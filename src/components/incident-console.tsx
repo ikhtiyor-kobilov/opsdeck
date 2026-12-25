@@ -93,51 +93,6 @@ export function UpdateComposer({ incidentId, currentStatus }: { incidentId: numb
   );
 }
 
-export function PostmortemEditor({ incidentId, editable, ...initial }: { incidentId: number; editable: boolean; rootCause: string; resolution: string; impact: string }) {
-  const { t } = useI18n();
-  const { run, pending, error } = useAction();
-  const [edits, setEdits] = useState<Partial<typeof initial>>({});
-  const form = { ...initial, ...edits };
-  const fields = [
-    { key: "impact", label: t("inc.impact"), hint: t("inc.impactHint"), max: 600 },
-    { key: "rootCause", label: t("inc.rootCause"), hint: t("inc.rootCauseHint"), max: 4000 },
-    { key: "resolution", label: t("inc.resolution"), hint: t("inc.resolutionHint"), max: 4000 },
-  ] as const;
-  if (!editable) {
-    return (
-      <dl className="space-y-4 p-4">
-        {fields.map((field) => (
-          <div key={field.key}>
-            <dt className="label">{field.label}</dt>
-            <dd className="mt-1 whitespace-pre-wrap text-[14px]">{initial[field.key] || "–"}</dd>
-          </div>
-        ))}
-      </dl>
-    );
-  }
-  const dirty = fields.some((field) => form[field.key] !== initial[field.key]);
-  return (
-    <form
-      className="space-y-4 p-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void run(`/api/incidents/${incidentId}`, { method: "PATCH", body: edits }, { toast: t("common.saved"), then: () => setEdits({}) });
-      }}
-    >
-      {fields.map((field) => (
-        <Field key={field.key} label={field.label}>
-          <textarea rows={3} maxLength={field.max} className="input" placeholder={field.hint} value={form[field.key]} onChange={(event) => setEdits({ ...edits, [field.key]: event.target.value })} />
-        </Field>
-      ))}
-      <ErrorNote>{error}</ErrorNote>
-      <button type="submit" disabled={pending || !dirty} className="btn btn-primary">
-        {pending ? <Loader2 size={15} className="animate-spin" /> : null}
-        {t("inc.savePostmortem")}
-      </button>
-    </form>
-  );
-}
-
 export function RelatedIncidents({ incidentId, editable, duplicateOf, duplicates, links, options }: { incidentId: number; editable: boolean; duplicateOf: IncidentCard | null; duplicates: IncidentCard[]; links: { linkId: number; other: IncidentCard }[]; options: IncidentCard[] }) {
   const { t } = useI18n();
   const { run, pending, error } = useAction();
@@ -228,7 +183,7 @@ export function IncidentAttachments({ incidentId, editable, attachments }: { inc
             <a href={`/api/incidents/${incidentId}/attachments/${file.id}`} target="_blank" rel="noreferrer" className="link min-w-0 flex-1 truncate text-[14px]">
               {file.filename}
             </a>
-            <span className="figure text-[12.5px] text-muted">{formatBytes(file.size)}</span>
+            <span className="figure text-[12px] text-muted">{formatBytes(file.size)}</span>
             {editable ? (
               <ActionButton url={`/api/incidents/${incidentId}/attachments/${file.id}`} method="DELETE" confirm={t("common.deleteAsk")} title={t("common.delete")} className="btn btn-ghost btn-sm px-2">
                 <X size={14} />

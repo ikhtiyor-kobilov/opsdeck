@@ -1,6 +1,9 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
+import { loadCatalogue } from "@/lib/ops/catalogue";
+import { onCallNow } from "@/lib/ops/oncall-store";
+import { listSlos } from "@/lib/ops/slos";
 import { secretsMatch } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +21,7 @@ function render(metrics: Gauge[]) {
     }
     const labels = metric.labels
       ? `{${Object.entries(metric.labels)
-          .map(([k, v]) => `${k}="${String(v).replace(/"/g, "")}"`)
+          .map(([k, v]) => `${k}="${String(v).replace(/[\\"\n]/g, "")}"`)
           .join(",")}}`
       : "";
     lines.push(`${metric.name}${labels} ${metric.value}`);
@@ -49,7 +52,6 @@ export async function GET(request: Request) {
       coalesce(avg(extract(epoch from (resolved_at - detected_at)))
         filter (where resolved_at > now() - interval '7 days'), 0)::float as mttr_7d,
       (select count(*)::int from runbooks where status = 'published') as runbooks_published,
-      (select count(*)::int from services where status <> 'operational') as services_degraded,
       (select count(*)::int from services) as services_total,
       (select count(*)::int from runbooks where status = 'published' and updated_at < now() - interval '180 days') as runbooks_stale,
       (select count(*)::int from runs where status = 'running') as runs_active,
@@ -61,9 +63,15 @@ export async function GET(request: Request) {
       (select count(*)::int from alerts where status = 'acknowledged') as alerts_acknowledged,
       (select coalesce(max(extract(epoch from now() - firing_since)), 0)::float from alerts where status = 'firing') as alert_oldest,
       (select count(*)::int from tasks where status <> 'done') as tasks_open,
-      (select count(*)::int from changes where status = 'in_progress') as changes_active
+      (select count(*)::int from changes where status = 'in_progress') as changes_active,
+      (select count(*)::int from monitors where active and state = 'down') as monitors_down,
+      (select count(*)::int from monitors where active) as monitors_active,
+      (select coalesce(extract(epoch from min(cert_expires_at) - now()), 0)::float from monitors where active) as cert_soonest,
+      (select count(*)::int from backup_jobs where active and health in ('failed', 'overdue')) as backups_failing,
+      (select count(*)::int from backup_jobs where active and health = 'untested') as backups_untested
     from incidents
   `);
+  const [catalogue, slos, duty] = await Promise.all([loadCatalogue(), listSlos(), onCallNow()]);
   const row = (result.rows as Record<string, unknown>[])[0] ?? {};
 
   const metrics: Gauge[] = [
@@ -112,8 +120,8 @@ export async function GET(request: Request) {
     },
     {
       name: "opscraft_services_degraded",
-      help: "Services not in operational state",
-      value: Number(row.services_degraded ?? 0),
+      help: "Services whose worked-out state is not operational",
+      value: catalogue.services.filter((entry) => entry.health.status !== "operational").length,
     },
     { name: "opscraft_runbooks_stale", help: "Published runbooks nobody has reviewed for 180 days", value: Number(row.runbooks_stale ?? 0) },
     { name: "opscraft_runs_active", help: "Runbook executions in progress", value: Number(row.runs_active ?? 0) },
@@ -130,6 +138,13 @@ export async function GET(request: Request) {
     { name: "opscraft_alert_oldest_unacknowledged_seconds", help: "Age of the oldest unacknowledged alert", value: Number(row.alert_oldest ?? 0) },
     { name: "opscraft_tasks_open", help: "Unfinished tasks", value: Number(row.tasks_open ?? 0) },
     { name: "opscraft_changes_in_progress", help: "Changes being implemented now", value: Number(row.changes_active ?? 0) },
+    { name: "opscraft_monitors_active", help: "Monitors being checked", value: Number(row.monitors_active ?? 0) },
+    { name: "opscraft_monitors_down", help: "Monitors failing now", value: Number(row.monitors_down ?? 0) },
+    { name: "opscraft_certificate_soonest_expiry_seconds", help: "Time until the first monitored certificate expires", value: Math.round(Number(row.cert_soonest ?? 0)) },
+    { name: "opscraft_backups_failing", help: "Backup jobs that failed or are overdue", value: Number(row.backups_failing ?? 0) },
+    { name: "opscraft_backups_untested", help: "Backup jobs without a recent restore test", value: Number(row.backups_untested ?? 0) },
+    { name: "opscraft_oncall_uncovered", help: "On-call schedules with nobody on duty", value: duty.filter((entry) => entry.current === null).length },
+    ...slos.flatMap((slo) => (slo.status.budgetLeft === null ? [] : [{ name: "opscraft_slo_budget_left_ratio", help: "Share of the error budget left in the current window", value: slo.status.budgetLeft, labels: { service: slo.serviceSlug, slo: slo.name } }])),
     {
       name: "opscraft_process_uptime_seconds",
       help: "Process uptime of this instance",

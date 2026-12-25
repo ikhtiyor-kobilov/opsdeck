@@ -4,11 +4,15 @@ import { notFound } from "next/navigation";
 import { I18nProvider } from "@/components/i18n-provider";
 import { Brand } from "@/components/logo";
 import { RefreshEvery } from "@/components/refresh-every";
+import { ServiceState } from "@/components/service-state";
 import { Time } from "@/components/time";
 import { Chip, Panel, PanelHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n";
-import { statusLamp } from "@/lib/ops/service-board";
-import { listIncidents, listServicesWithHealth } from "@/lib/queries";
+import { loadCatalogue } from "@/lib/ops/catalogue";
+import { uptimeByDay } from "@/lib/ops/monitors";
+import { formatPercent } from "@/lib/ops/monitor-rules";
+import { UptimeBars, sumUptime } from "@/components/uptime-bars";
+import { listIncidents } from "@/lib/queries";
 import { getSettings } from "@/lib/settings";
 import { defaultTimeZone } from "@/lib/time";
 import { INCIDENT_STATUS, SEVERITY, cn } from "@/lib/utils";
@@ -20,25 +24,27 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("st.title"), robots: { index: false, follow: false } };
 }
 
+const DAYS = 90;
 const WEEK_MS = 7 * 86_400_000;
 
 /** For people without an account: which services work, and what is being done about the rest. */
 export default async function StatusPage() {
   if (!(await getSettings()).statusPagePublic) notFound();
-  const [{ t, locale }, services, incidents] = await Promise.all([getI18n(), listServicesWithHealth(), listIncidents({})]);
+  const zone = defaultTimeZone();
+  const [{ t, locale }, { services }, incidents, uptime] = await Promise.all([getI18n(), loadCatalogue(), listIncidents({}), uptimeByDay(DAYS, zone, "service")]);
   const open = incidents.filter((incident) => incident.status !== "resolved");
   const since = new Date().getTime() - WEEK_MS;
   const recent = incidents.filter((incident) => incident.resolvedAt && incident.resolvedAt.getTime() > since);
-  const down = services.filter(({ service }) => service.status !== "operational");
+  const down = services.filter(({ health }) => health.status !== "operational");
   const calm = open.length === 0 && down.length === 0;
 
   return (
-    <I18nProvider locale={locale} timeZone={defaultTimeZone()} signedIn={false}>
+    <I18nProvider locale={locale} timeZone={zone} signedIn={false}>
       <RefreshEvery seconds={60} />
       <main className="mx-auto max-w-4xl space-y-5 px-4 py-8 sm:py-12">
         <div className="flex items-center justify-between gap-4">
           <Brand size={30} />
-          <Link href="/login" className="link text-[14.5px]">
+          <Link href="/login" className="link text-[14px]">
             {t("st.signIn")}
           </Link>
         </div>
@@ -49,16 +55,26 @@ export default async function StatusPage() {
           </p>
         </div>
         {services.length > 0 ? (
-          <ul className="service-board" aria-label={t("nav.services")}>
-            {services.map(({ service }) => (
-              <li key={service.id} className="service-tile" data-lamp={statusLamp(service.status)}>
-                <span className="flex items-center gap-2.5 text-[15px] font-semibold leading-tight">
-                  <span className="beacon" /> {service.name}
-                </span>
-                <span className="state text-[13px] leading-tight">{t(`svc.${service.status}`)}</span>
-              </li>
-            ))}
-          </ul>
+          <Panel as="section">
+            <PanelHeader title={t("nav.services")} subtitle={t("mon.uptimeDays", { count: DAYS })} />
+            <ul className="divide-y divide-line">
+              {services.map(({ service, health }) => {
+                const days = uptime.get(service.id) ?? [];
+                return (
+                  <li key={service.id} className="space-y-2 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                      <span className="text-[14px] font-medium">{service.name}</span>
+                      <span className="flex items-center gap-4">
+                        {days.length > 0 ? <span className="figure text-[13px] text-muted">{formatPercent(sumUptime(days))}</span> : null}
+                        <ServiceState health={health} t={t} withReason={false} />
+                      </span>
+                    </div>
+                    {days.length > 0 ? <UptimeBars days={days} label={`${service.name}: ${t("mon.uptimeDays", { count: DAYS })}`} empty={t("mon.noData")} /> : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </Panel>
         ) : null}
         {[
           { title: t("st.active"), rows: open },
@@ -72,8 +88,8 @@ export default async function StatusPage() {
                   <li key={incident.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3">
                     <Chip className={SEVERITY[incident.severity].className}>{SEVERITY[incident.severity].label}</Chip>
                     <span className="min-w-0 flex-1 basis-64">
-                      <span className="block text-[15px] font-medium">{incident.title}</span>
-                      <span className="block text-[13.5px] text-muted">
+                      <span className="block text-[14px] font-medium">{incident.title}</span>
+                      <span className="block text-[13px] text-muted">
                         {incident.serviceName ? `${incident.serviceName}, ` : null}
                         <Time value={incident.detectedAt} />
                       </span>

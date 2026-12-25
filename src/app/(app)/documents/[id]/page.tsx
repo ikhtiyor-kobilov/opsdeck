@@ -89,7 +89,7 @@ export default async function DocumentPage({ params, searchParams }: { params: P
           ) : null}
           <Panel as="section">
             <PanelHeader title={t("doc.versions")} />
-            <ul className="max-h-72 divide-y divide-line overflow-y-auto text-[13.5px]">
+            <ul className="max-h-72 divide-y divide-line overflow-y-auto text-[13px]">
               {revisions.map((revision) => (
                 <li key={revision.id}>
                   <Link href={revision.version === paper.version ? `/documents/${paper.id}` : `/documents/${paper.id}?v=${revision.version}`} aria-current={revision.version === shown.version ? "true" : undefined} className="flex items-baseline gap-3 px-4 py-2.5 hover:bg-surface-2 aria-[current]:bg-surface-2">

@@ -1,17 +1,23 @@
 import { sql } from "drizzle-orm";
 import type { SheetCells, SheetColumn } from "@/lib/knowledge/sheets";
 import type { DocumentKind, Visibility } from "@/lib/knowledge/options";
-import type { Track } from "@/lib/ops/options";
+import type { AssetKind, AssetStatus, BackupHealth, DeploymentStatus, Environment, MonitorKind, MonitorState, Track } from "@/lib/ops/options";
+import type { MonitorConfig } from "@/lib/ops/monitor-rules";
+import type { ScheduleLayer } from "@/lib/ops/oncall";
 import type { Preferences } from "@/lib/preferences";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
+  real,
   serial,
   text,
   timestamp,
@@ -219,6 +225,8 @@ export const services = pgTable(
     repoUrl: text("repo_url"),
     dashboardUrl: text("dashboard_url"),
     logsUrl: text("logs_url"),
+    // Who is paged for it when no escalation policy says otherwise.
+    scheduleId: integer("schedule_id").references((): AnyPgColumn => onCallSchedules.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -638,7 +646,7 @@ export const alerts = pgTable(
 export type EscalationStep = {
   /** Minutes after the alert started (unacknowledged) before this step fires. */
   delayMinutes: number;
-  /** "role:<role>" | "user:<id>" | "channel" */
+  /** "role:<role>" | "user:<id>" | "schedule:<id>" | "channel" */
   target: string;
 };
 
@@ -812,7 +820,308 @@ export const activityLog = pgTable(
   (table) => [index("activity_created_idx").on(table.createdAt)],
 );
 
+/* ---------------------------------------------------- service catalogue */
+
+/** `serviceId` cannot work without `dependsOnId`. */
+export const serviceDependencies = pgTable(
+  "service_dependencies",
+  {
+    serviceId: integer("service_id").notNull().references(() => services.id, { onDelete: "cascade" }),
+    dependsOnId: integer("depends_on_id").notNull().references(() => services.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.serviceId, table.dependsOnId] }), index("service_dependencies_reverse_idx").on(table.dependsOnId)],
+);
+
+/* --------------------------------------------------------------- on call */
+
+export const onCallSchedules = pgTable("on_call_schedules", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  // Shifts change hands at a wall-clock time, so the zone is part of the schedule.
+  timezone: text("timezone").notNull(),
+  // The later a layer stands in the list, the more it weighs.
+  layers: jsonb("layers").$type<ScheduleLayer[]>().notNull().default([]),
+  // Whom the last hand-off message went to. Doubles as the claim of the sweep.
+  currentUserId: integer("current_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const onCallOverrides = pgTable(
+  "on_call_overrides",
+  {
+    id: serial("id").primaryKey(),
+    scheduleId: integer("schedule_id").notNull().references(() => onCallSchedules.id, { onDelete: "cascade" }),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    reason: text("reason"),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("on_call_overrides_schedule_idx").on(table.scheduleId, table.endsAt)],
+);
+
+/* ------------------------------------------------------------- inventory */
+
+export const assets = pgTable(
+  "assets",
+  {
+    id: serial("id").primaryKey(),
+    // The name scripts report under, usually the hostname.
+    name: text("name").notNull(),
+    kind: text("kind").$type<AssetKind>().notNull().default("server"),
+    status: text("status").$type<AssetStatus>().notNull().default("active"),
+    environment: text("environment").$type<Environment>().notNull().default("production"),
+    addresses: text("addresses").array().notNull().default([]),
+    os: text("os"),
+    cpuCores: integer("cpu_cores"),
+    memoryMb: integer("memory_mb"),
+    diskGb: integer("disk_gb"),
+    provider: text("provider"),
+    location: text("location"),
+    serial: text("serial_number"),
+    ownerTeam: text("owner_team"),
+    serviceId: integer("service_id").references(() => services.id, { onDelete: "set null" }),
+    tags: text("tags").array().notNull().default([]),
+    notes: text("notes"),
+    /** End of security updates for the system, end of warranty or of a licence. */
+    supportEndsOn: date("support_ends_on", { mode: "string" }),
+    patchedAt: timestamp("patched_at", { withTimezone: true }),
+    pendingUpdates: integer("pending_updates"),
+    rebootRequired: boolean("reboot_required").notNull().default(false),
+    // Set by the reporting script only; null for what is entered by hand.
+    reportedAt: timestamp("reported_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("assets_name_key").on(sql`lower(${table.name})`), index("assets_service_idx").on(table.serviceId)],
+);
+
+/* ------------------------------------------------------------ monitoring */
+
+export const monitors = pgTable(
+  "monitors",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    kind: text("kind").$type<MonitorKind>().notNull(),
+    /** URL, host:port or host name. Empty for a heartbeat, which calls us. */
+    target: text("target").notNull().default(""),
+    config: jsonb("config").$type<MonitorConfig>().notNull().default({}),
+    serviceId: integer("service_id").references(() => services.id, { onDelete: "set null" }),
+    assetId: integer("asset_id").references(() => assets.id, { onDelete: "set null" }),
+    severity: alertSeverityEnum("severity").notNull().default("critical"),
+    intervalSeconds: integer("interval_seconds").notNull().default(60),
+    timeoutMs: integer("timeout_ms").notNull().default(10_000),
+    // One lost packet is not an outage: the state changes after this many results in a row.
+    failuresToAlert: integer("failures_to_alert").notNull().default(3),
+    active: boolean("active").notNull().default(true),
+    state: text("state").$type<MonitorState>().notNull().default("pending"),
+    streak: integer("streak").notNull().default(0),
+    stateSince: timestamp("state_since", { withTimezone: true }).notNull().defaultNow(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull().defaultNow(),
+    lastCheckAt: timestamp("last_check_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    lastLatencyMs: integer("last_latency_ms"),
+    certExpiresAt: timestamp("cert_expires_at", { withTimezone: true }),
+    certIssuer: text("cert_issuer"),
+    /** sha256 of the secret in the heartbeat address. */
+    heartbeatHash: text("heartbeat_hash"),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("monitors_due_idx").on(table.nextCheckAt).where(sql`active`),
+    index("monitors_service_idx").on(table.serviceId),
+    uniqueIndex("monitors_heartbeat_key").on(table.heartbeatHash),
+  ],
+);
+
+/** Single results, kept for two weeks. */
+export const monitorChecks = pgTable(
+  "monitor_checks",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    monitorId: integer("monitor_id").notNull().references(() => monitors.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    ok: boolean("ok").notNull(),
+    latencyMs: integer("latency_ms"),
+    detail: text("detail"),
+  },
+  (table) => [index("monitor_checks_recent_idx").on(table.monitorId, table.at), index("monitor_checks_at_idx").using("brin", table.at)],
+);
+
+/** Hourly sums. Uptime over months reads these instead of every single result. */
+export const monitorHours = pgTable(
+  "monitor_hours",
+  {
+    monitorId: integer("monitor_id").notNull().references(() => monitors.id, { onDelete: "cascade" }),
+    hour: timestamp("hour", { withTimezone: true }).notNull(),
+    total: integer("total").notNull().default(0),
+    failed: integer("failed").notNull().default(0),
+    latencySum: bigint("latency_sum", { mode: "number" }).notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.monitorId, table.hour] })],
+);
+
+/* ------------------------------------------------------------------- SLO */
+
+export const slos = pgTable(
+  "slos",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description"),
+    serviceId: integer("service_id").notNull().references(() => services.id, { onDelete: "cascade" }),
+    /** Counted from this monitor; null when the numbers are pushed through the API. */
+    monitorId: integer("monitor_id").references(() => monitors.id, { onDelete: "set null" }),
+    /** With a limit, an answer slower than this counts as bad too. */
+    latencyMs: integer("latency_ms"),
+    /** Percent, for example 99.9. */
+    target: real("target").notNull(),
+    windowDays: integer("window_days").notNull().default(30),
+    alerting: boolean("alerting").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("slos_service_idx").on(table.serviceId), index("slos_monitor_idx").on(table.monitorId)],
+);
+
+/** Good and total events per minute, folded into hours once the short alert windows no longer need them. */
+export const sloBuckets = pgTable(
+  "slo_buckets",
+  {
+    sloId: integer("slo_id").notNull().references(() => slos.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    good: bigint("good", { mode: "number" }).notNull().default(0),
+    total: bigint("total", { mode: "number" }).notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.sloId, table.at] })],
+);
+
+/* ----------------------------------------------------------- deployments */
+
+export const deployments = pgTable(
+  "deployments",
+  {
+    id: serial("id").primaryKey(),
+    serviceId: integer("service_id").notNull().references(() => services.id, { onDelete: "cascade" }),
+    environment: text("environment").$type<Environment>().notNull().default("production"),
+    version: text("version").notNull(),
+    status: text("status").$type<DeploymentStatus>().notNull().default("succeeded"),
+    /** Key of the pipeline run: a repeated report updates the row instead of adding one. */
+    externalId: text("external_id"),
+    commitSha: text("commit_sha"),
+    /** When the oldest commit in it was made. Lead time counts from here. */
+    committedAt: timestamp("committed_at", { withTimezone: true }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    /** Made to repair production, not to deliver planned work. */
+    unplanned: boolean("unplanned").notNull().default(false),
+    url: text("url"),
+    note: text("note"),
+    changeId: integer("change_id").references(() => changes.id, { onDelete: "set null" }),
+    /** The incident this deployment caused. */
+    incidentId: integer("incident_id").references(() => incidents.id, { onDelete: "set null" }),
+    actorName: text("actor_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("deployments_external_key").on(table.serviceId, table.environment, table.externalId),
+    index("deployments_service_idx").on(table.serviceId, table.startedAt),
+    index("deployments_started_idx").on(table.startedAt),
+    index("deployments_incident_idx").on(table.incidentId),
+  ],
+);
+
+/* --------------------------------------------------------------- backups */
+
+export const backupJobs = pgTable(
+  "backup_jobs",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    description: text("description"),
+    method: text("method"),
+    destination: text("destination"),
+    /** Recovery point objective: older than this and the last copy is too old. */
+    rpoHours: integer("rpo_hours").notNull().default(24),
+    /** Recovery time objective, compared with what the last restore test took. */
+    rtoMinutes: integer("rto_minutes"),
+    retentionDays: integer("retention_days"),
+    offsite: boolean("offsite").notNull().default(false),
+    encrypted: boolean("encrypted").notNull().default(false),
+    immutable: boolean("immutable").notNull().default(false),
+    restoreTestDays: integer("restore_test_days").notNull().default(90),
+    restoreTestedAt: timestamp("restore_tested_at", { withTimezone: true }),
+    restoreMinutes: integer("restore_minutes"),
+    restoreTestedByName: text("restore_tested_by_name"),
+    serviceId: integer("service_id").references(() => services.id, { onDelete: "set null" }),
+    assetId: integer("asset_id").references(() => assets.id, { onDelete: "set null" }),
+    runbookId: integer("runbook_id").references(() => runbooks.id, { onDelete: "set null" }),
+    severity: alertSeverityEnum("severity").notNull().default("critical"),
+    active: boolean("active").notNull().default(true),
+    tokenHash: text("token_hash").notNull(),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    /** What the alert sweep last found, so that it only acts on a change. */
+    health: text("health").$type<BackupHealth>().notNull().default("waiting"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("backup_jobs_token_key").on(table.tokenHash), index("backup_jobs_service_idx").on(table.serviceId)],
+);
+
+export const backupRuns = pgTable(
+  "backup_runs",
+  {
+    id: serial("id").primaryKey(),
+    jobId: integer("job_id").notNull().references(() => backupJobs.id, { onDelete: "cascade" }),
+    ok: boolean("ok").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }),
+    durationSeconds: integer("duration_seconds"),
+    message: text("message"),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("backup_runs_job_idx").on(table.jobId, table.at)],
+);
+
+/* ----------------------------------------------------------- postmortems */
+
+/** Root cause and resolution stay on the incident; this holds what was learned. */
+export const postmortems = pgTable(
+  "postmortems",
+  {
+    id: serial("id").primaryKey(),
+    incidentId: integer("incident_id").notNull().references(() => incidents.id, { onDelete: "cascade" }),
+    status: text("status").$type<"draft" | "published">().notNull().default("draft"),
+    summary: text("summary").notNull().default(""),
+    impact: text("impact").notNull().default(""),
+    contributingFactors: text("contributing_factors").notNull().default(""),
+    wentWell: text("went_well").notNull().default(""),
+    wentWrong: text("went_wrong").notNull().default(""),
+    authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
+    authorName: text("author_name"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("postmortems_incident_key").on(table.incidentId)],
+);
+
 /* ------------------------------------------------------------------ types */
+
+export type OnCallSchedule = typeof onCallSchedules.$inferSelect;
+export type OnCallOverride = typeof onCallOverrides.$inferSelect;
+export type Asset = typeof assets.$inferSelect;
+export type Monitor = typeof monitors.$inferSelect;
+export type Slo = typeof slos.$inferSelect;
+export type Deployment = typeof deployments.$inferSelect;
+export type BackupJob = typeof backupJobs.$inferSelect;
+export type Postmortem = typeof postmortems.$inferSelect;
 
 export type User = typeof users.$inferSelect;
 export type Service = typeof services.$inferSelect;

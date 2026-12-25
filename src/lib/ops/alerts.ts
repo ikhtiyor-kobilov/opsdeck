@@ -1,13 +1,13 @@
-import { and, eq, inArray, lte, gte, ne, or, sql } from "drizzle-orm";
+import type { OwnSource } from "@/lib/ops/options";
+import { and, eq, inArray, isNull, lte, gte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { alerts, changes, escalationPolicies, incidentUpdates, incidents, services, type Alert, type AlertIntegration } from "@/db/schema";
+import { alerts, changes, incidentUpdates, incidents, services, type Alert, type AlertIntegration } from "@/db/schema";
 import { logActivity } from "@/lib/auth";
 import { baseUrl } from "@/lib/base-url";
 import { declareIncident, type Actor } from "@/lib/incidents";
 import type { NormalizedAlert } from "@/lib/ops/alert-payloads";
 import { resolveAlerts } from "@/lib/ops/alert-state";
-import { stepsFor } from "@/lib/ops/escalation";
-import { runEscalations } from "@/lib/ops/paging";
+import { loadRouting, runEscalations } from "@/lib/ops/paging";
 import { dispatchWebhooks } from "@/lib/webhooks";
 
 const SYSTEM: Actor = { id: null, name: "system" };
@@ -193,6 +193,32 @@ export async function clearFingerprints(fingerprints: string[]): Promise<Alert[]
   return resolved;
 }
 
+type OwnAlert = { title: string; description: string | null; severity: Alert["severity"]; serviceId: number | null; labels?: Record<string, string> };
+
+/**
+ * Brings the alert of something the console watches itself in line with what is
+ * true now. Safe to call again and again: it only writes when something differs.
+ * If a person closes the alert while the problem persists, it comes back.
+ */
+export async function syncAlert(source: OwnSource, key: number | string, wanted: OwnAlert | null) {
+  const fingerprint = `${source}:${key}`;
+  const [live] = await db.select({ title: alerts.title, severity: alerts.severity }).from(alerts).where(and(eq(alerts.fingerprint, fingerprint), ne(alerts.status, "resolved"))).limit(1);
+  if (!wanted) {
+    if (live) await clearFingerprints([fingerprint]);
+    return;
+  }
+  if (live?.title === wanted.title && live.severity === wanted.severity) return;
+  const { alert, isNew } = await raiseAlert({ fingerprint, source, labels: {}, ...wanted });
+  if (isNew) await announceNewAlerts([alert]);
+}
+
+/** Clears alerts of things that were paused, deleted or have recovered while nobody was looking. */
+export async function clearOwnAlertsExcept(source: OwnSource, keys: (number | string)[]) {
+  const wanted = new Set(keys.map((key) => `${source}:${key}`));
+  const live = await db.select({ fingerprint: alerts.fingerprint }).from(alerts).where(and(eq(alerts.source, source), isNull(alerts.integrationId), ne(alerts.status, "resolved"), sql`${alerts.fingerprint} like ${`${source}:%`}`));
+  await clearFingerprints(live.map((row) => row.fingerprint).filter((fingerprint) => !wanted.has(fingerprint)));
+}
+
 /**
  * Ends the maintenance shield of finished changes. Alerts still firing at that
  * point were probably caused by the change, so they surface as new pages.
@@ -219,8 +245,7 @@ export async function releaseSuppressed(changeId?: number) {
 
 /** Fires the next escalation step without waiting for its delay. False when nobody is left to page. */
 export async function escalateNow(alert: Alert, actor: Actor): Promise<boolean> {
-  const policies = await db.select().from(escalationPolicies).where(eq(escalationPolicies.active, true));
-  const next = stepsFor(alert, policies)[alert.escalationLevel];
+  const next = (await loadRouting())(alert)[alert.escalationLevel];
   if (!next) return false;
   // Rewinding the paging clock to that step's due time makes the regular
   // escalation run pick it up, so there is only one code path that pages.

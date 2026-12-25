@@ -81,7 +81,7 @@ export function DocumentForm({ document, folders, templates = [], canControl = t
               {templates.map((template) => (
                 <li key={template.kind}>
                   <button type="button" className="template-card" onClick={() => set({ kind: template.kind, body: template.body })}>
-                    <span className="flex items-center gap-2.5 text-[14.5px] font-medium">
+                    <span className="flex items-center gap-2.5 text-[14px] font-medium">
                       <FileText size={17} className="shrink-0 text-accent" /> {template.title}
                     </span>
                     <span className="mt-1 block text-[13px] text-muted">{template.summary}</span>

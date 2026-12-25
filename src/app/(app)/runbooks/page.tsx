@@ -72,14 +72,14 @@ export default async function RunbooksPage({ searchParams }: { searchParams: Pro
       ) : (
         groups.map(([category, items]) => (
           <section key={category}>
-            <h2 className="mb-2 text-[17px]">{category}</h2>
+            <h2 className="mb-2 text-[16px]">{category}</h2>
             <Panel>
               <ul className="divide-y divide-line">
                 {items.map((runbook) => (
                   <li key={runbook.id}>
                     <Link href={`/runbooks/${runbook.slug}`} className="grid items-center gap-x-6 gap-y-1 px-4 py-3 hover:bg-surface-2 md:grid-cols-[1fr_120px_150px_80px_190px]">
                       <span className="min-w-0">
-                        <span className="flex flex-wrap items-center gap-2 text-[15.5px] font-medium">
+                        <span className="flex flex-wrap items-center gap-2 text-[14px] font-medium">
                           {runbook.title}
                           {runbook.status !== "published" ? <Chip className={RUNBOOK_STATUS[runbook.status].className}>{t(`rb.status.${runbook.status}`)}</Chip> : null}
                         </span>

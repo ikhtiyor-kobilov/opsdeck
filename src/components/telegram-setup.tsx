@@ -62,7 +62,7 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
         >
           {state.botError ? <ErrorNote>{state.botError}</ErrorNote> : null}
           {state.configured ? null : (
-            <ol className="list-decimal space-y-1 pl-5 text-[14.5px]">
+            <ol className="list-decimal space-y-1 pl-5 text-[14px]">
               <li>{t("tgs.step1")}</li>
               <li>{t("tgs.step2")}</li>
               <li>{t("tgs.step3")}</li>
@@ -105,7 +105,7 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
       {state.configured ? (
         <Panel as="section">
           <PanelHeader title={t("tgs.delivery")} subtitle={t("tgs.linked", { count: state.audience })} />
-          <div className="space-y-3 p-4 text-[14.5px]">
+          <div className="space-y-3 p-4 text-[14px]">
             <p>{webhookOn ? t("tgs.webhookOn", { url: state.webhook!.url }) : t(state.polling ? "tgs.pollingOn" : "tgs.pollingOff")}</p>
             {state.webhook?.last_error_message ? <ErrorNote>{state.webhook.last_error_message}</ErrorNote> : null}
             {webhookOn || !state.polling ? (
@@ -117,7 +117,7 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
                 {t("tgs.useWebhook")}
               </ActionButton>
             ) : (
-              <p className="text-[13.5px] text-muted">{t("tgs.webhookNeedsHttps")}</p>
+              <p className="text-[13px] text-muted">{t("tgs.webhookNeedsHttps")}</p>
             )}
           </div>
         </Panel>

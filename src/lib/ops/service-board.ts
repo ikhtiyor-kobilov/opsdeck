@@ -1,9 +1,19 @@
 import type { Service } from "@/db/schema";
+import { OWN_SOURCES } from "@/lib/ops/options";
 import type { AlertRow } from "@/lib/ops/queries";
+import { localizeDetail } from "@/lib/record-texts";
 
-/** "manual" is the console's own source; the rest are named by whoever connected them. */
+/** "manual" and the console's own checks have a name in every language; the rest are named by whoever connected them. */
 export function sourceName(source: string, t: (key: string) => string) {
-  return source === "manual" ? t("al.manual") : source;
+  if (source === "manual") return t("al.manual");
+  return isOwn(source) ? t(`al.source.${source}`) : source;
+}
+
+const isOwn = (source: string) => (OWN_SOURCES as readonly string[]).includes(source);
+
+/** Alerts the console raised itself are stored in English and shown in the reader's language. */
+export function alertText(text: string, source: string, locale: string, t: (key: string) => string) {
+  return isOwn(source) ? localizeDetail(text, locale, t) : text;
 }
 
 export type LampState = "critical" | "warning" | "info" | "maintenance" | "off";
@@ -16,6 +26,8 @@ export type ServiceTile = {
   flash: boolean;
   /** Alert title, or null when the lamp comes from the service status alone. */
   message: string | null;
+  /** Where that alert came from. */
+  source: string | null;
   serviceStatus: Service["status"] | null;
   count: number;
   href: string;
@@ -38,8 +50,8 @@ export function statusLamp(status: Service["status"]): LampState {
   return status === "operational" ? "off" : "warning";
 }
 
-function alertTile(alert: LiveAlert): Pick<ServiceTile, "lamp" | "flash" | "message"> {
-  return { lamp: alert.status === "suppressed" ? "maintenance" : alert.severity, flash: alert.status === "firing", message: alert.title };
+function alertTile(alert: LiveAlert): Pick<ServiceTile, "lamp" | "flash" | "message" | "source"> {
+  return { lamp: alert.status === "suppressed" ? "maintenance" : alert.severity, flash: alert.status === "firing", message: alert.title, source: alert.source };
 }
 
 /** One tile per service, plus one per source for alerts that match no service. */
@@ -48,7 +60,7 @@ export function serviceTiles(services: ServiceLike[], alerts: LiveAlert[]): Serv
   const tiles = services.map<ServiceTile>((service) => {
     const own = alerts.filter((alert) => alert.serviceId === service.id);
     const lead = leading(own);
-    const look = lead ? alertTile(lead) : { lamp: statusLamp(service.status), flash: false, message: null };
+    const look = lead ? alertTile(lead) : { lamp: statusLamp(service.status), flash: false, message: null, source: null };
     // An outage somebody declared by hand is not hidden behind a lesser alert.
     if (!look.flash && service.status === "major_outage") look.lamp = "critical";
     return {

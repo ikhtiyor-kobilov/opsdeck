@@ -47,7 +47,7 @@ export function RunChecklist({ run, title, editable }: { run: RunState; title?: 
         }
         action={
           <>
-            <span className="figure text-[17px]">
+            <span className="figure text-[16px]">
               {done}/{run.steps.length}
             </span>
             {live ? (
@@ -69,7 +69,7 @@ export function RunChecklist({ run, title, editable }: { run: RunState; title?: 
               <span className={cn("mt-px flex size-[22px] shrink-0 items-center justify-center rounded-tag border-2", step.done ? "border-safe bg-safe text-white" : "border-line-strong")}>
                 {busy === index ? <Loader2 size={14} className="animate-spin" /> : step.done ? <Check size={15} strokeWidth={3} /> : null}
               </span>
-              <span className={cn("md-step min-w-0 flex-1 text-[15px]", step.done && "text-muted")} dangerouslySetInnerHTML={{ __html: stepHtml(step.text) }} />
+              <span className={cn("md-step min-w-0 flex-1 text-[14px]", step.done && "text-muted")} dangerouslySetInnerHTML={{ __html: stepHtml(step.text) }} />
               {step.doneAt ? (
                 <span className="flex shrink-0 flex-col items-end text-[13px] text-muted">
                   <Time value={step.doneAt} style="time" className="figure" />

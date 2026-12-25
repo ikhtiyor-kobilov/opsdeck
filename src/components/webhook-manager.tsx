@@ -30,7 +30,7 @@ function HookForm({ hook, events, onDone }: { hook: Hook | null; events: string[
     return (
       <div className="space-y-4 p-5">
         <SecretOnce label={t("wh.secret")} value={secret} />
-        <p className="text-[15px]">{t("wh.verifyHint")}</p>
+        <p className="text-[14px]">{t("wh.verifyHint")}</p>
         <CodeBlock>{VERIFY}</CodeBlock>
         <button type="button" className="btn btn-primary" onClick={onDone}>
           {t("common.close")}
@@ -106,12 +106,12 @@ export function WebhookManager({ hooks, events }: { hooks: Hook[]; events: strin
         {hooks.map((hook) => (
           <li key={hook.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
             <div className="min-w-0 flex-1 basis-60">
-              <p className="text-[15.5px] font-medium">
+              <p className="text-[14px] font-medium">
                 {hook.name}
                 {hook.active ? null : <span className="ml-2 text-[13px] font-normal text-muted">{t("common.off")}</span>}
               </p>
-              <p className="truncate text-[13.5px] text-muted">{hook.url}</p>
-              <p className="text-[13.5px] text-muted">{hook.events.map((name) => t(`wh.event.${name}`)).join(", ")}</p>
+              <p className="truncate text-[13px] text-muted">{hook.url}</p>
+              <p className="text-[13px] text-muted">{hook.events.map((name) => t(`wh.event.${name}`)).join(", ")}</p>
             </div>
             <p className={cn("text-[14px]", hook.lastError ? "text-danger" : "text-muted")}>
               {hook.lastDeliveryAt ? (

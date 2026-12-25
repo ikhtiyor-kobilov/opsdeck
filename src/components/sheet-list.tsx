@@ -46,7 +46,7 @@ export function NewSheet() {
             <input maxLength={400} className="input" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
           </Field>
           <CheckField label={t("vis.shared")} hint={t("vis.sharedHint")} checked={form.team} onChange={(team) => setForm({ ...form, team })} />
-          <p className="text-[13.5px] text-muted">{t("sh.newHint")}</p>
+          <p className="text-[13px] text-muted">{t("sh.newHint")}</p>
         </SheetForm>
       </Sheet>
     </>
@@ -110,8 +110,8 @@ export function ImportSheet() {
     >
       <FileSpreadsheet size={26} className="shrink-0 text-accent" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="text-[15px] font-semibold">{t("sh.import")}</p>
-        <p className="text-[13.5px] text-muted">{state ? t("sh.importing", { done: state.done, total: state.total }) : t("sh.importHint")}</p>
+        <p className="text-[14px] font-semibold">{t("sh.import")}</p>
+        <p className="text-[13px] text-muted">{state ? t("sh.importing", { done: state.done, total: state.total }) : t("sh.importHint")}</p>
         <ErrorNote className="mt-2">{error}</ErrorNote>
       </div>
       <button type="button" className="btn btn-ghost" disabled={state !== null} onClick={() => picker.current?.click()}>

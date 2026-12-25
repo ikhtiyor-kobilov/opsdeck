@@ -4,6 +4,7 @@ import { services } from "@/db/schema";
 import { apiError, editOf, json, readBody, withAuth, withWriter } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { logActivity } from "@/lib/auth";
+import { setDependencies } from "@/lib/ops/catalogue";
 import { hasPermission } from "@/lib/rbac";
 import { serviceInputSchema } from "@/lib/validation";
 
@@ -38,10 +39,12 @@ export const PATCH = withAuth(async ({ user, request, params }) => {
       repoUrl: input.repoUrl === "" ? null : input.repoUrl,
       dashboardUrl: input.dashboardUrl === "" ? null : input.dashboardUrl,
       logsUrl: input.logsUrl === "" ? null : input.logsUrl,
+      scheduleId: input.scheduleId,
       updatedAt: new Date(),
     })
     .where(eq(services.id, serviceId))
     .returning();
+  if (input.dependsOn) await setDependencies(serviceId, input.dependsOn);
 
   if (!input.status || input.status === current.status) {
     await audit(user, "updated", "service", serviceId, `updated service ${updated.name}`);

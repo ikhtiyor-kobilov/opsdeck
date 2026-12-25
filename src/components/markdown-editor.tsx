@@ -212,13 +212,13 @@ export function MarkdownEditor({ value, onChange, label, placeholder, minHeight 
             event.preventDefault();
             void attach(files);
           }}
-          className={cn("field-sizing-content block max-h-[72vh] w-full resize-y bg-transparent px-4 py-3.5 leading-relaxed outline-none placeholder:text-faint", mono ? "font-mono text-[14px]" : "text-[15px]")}
+          className={cn("field-sizing-content block max-h-[72vh] w-full resize-y bg-transparent px-4 py-3.5 leading-relaxed outline-none placeholder:text-faint", mono ? "font-mono text-[14px]" : "text-[14px]")}
           style={{ minHeight }}
         />
       )}
       {error ? <ErrorNote className="m-2">{error}</ErrorNote> : null}
       {preview ? null : (
-        <p className="flex items-center gap-1.5 border-t border-line px-3 py-1.5 text-[12.5px] text-muted max-sm:hidden">
+        <p className="flex items-center gap-1.5 border-t border-line px-3 py-1.5 text-[12px] text-muted max-sm:hidden">
           <Paperclip size={13} aria-hidden /> {t("md.pasteHint")}
         </p>
       )}

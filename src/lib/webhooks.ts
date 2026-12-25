@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLog, webhooks, type Webhook } from "@/db/schema";
 import { background } from "@/lib/background";
+import { guardedRequest } from "@/lib/ops/probe";
 import { signPayload } from "@/lib/security";
 
 export const WEBHOOK_EVENTS = [
@@ -13,6 +14,7 @@ export const WEBHOOK_EVENTS = [
   "alert.resolved",
   "change.status_changed",
   "runbook.published",
+  "deployment.finished",
 ] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
@@ -21,7 +23,8 @@ const RETRY_DELAYS_MS = [0, 2_000, 10_000];
 
 async function attempt(hook: Webhook, event: string, delivery: string, body: string) {
   try {
-    const response = await fetch(hook.url, {
+    // Same guard as the monitors: a webhook must not reach the metadata service either.
+    const response = await guardedRequest(hook.url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -33,7 +36,7 @@ async function attempt(hook: Webhook, event: string, delivery: string, body: str
       body,
       signal: AbortSignal.timeout(5000),
     });
-    return { status: response.status, error: response.ok ? null : `receiver responded ${response.status}` };
+    return { status: response.status, error: response.status >= 200 && response.status < 300 ? null : `receiver responded ${response.status}` };
   } catch (cause) {
     return { status: null, error: cause instanceof Error ? cause.message : "delivery failed" };
   }

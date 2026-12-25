@@ -10,7 +10,9 @@ import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { calloutLabels, renderMarkdown } from "@/lib/markdown";
 import { CHANGE_RULES, availableActions, isEditable } from "@/lib/ops/changes";
+import { alertText } from "@/lib/ops/service-board";
 import { getChange, listMemberOptions } from "@/lib/ops/queries";
+import { listSlos } from "@/lib/ops/slos";
 import { listServiceOptions } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
 import { sectionsFor } from "@/lib/settings";
@@ -32,13 +34,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 const STAGES = ["draft", "pending_approval", "approved", "in_progress", "completed"] as const;
 
 export default async function ChangePage({ params }: Props) {
-  const [{ t }, user, row] = await Promise.all([getI18n(), requireSection("changes"), load(params)]);
+  const [{ t, locale }, user, row] = await Promise.all([getI18n(), requireSection("changes"), load(params)]);
   if (!row) notFound();
   const open = await sectionsFor(user.role);
   const { change } = row;
   const mine = change.requesterId === user?.id;
   const editable = isEditable(change.status) && canWrite(user, "change:request") && (mine || canWrite(user, "change:approve"));
   const [services, members] = editable ? await Promise.all([listServiceOptions(), listMemberOptions()]) : [[], []];
+  // A spent error budget means the service has already hurt its users enough this month.
+  const spent = open.has("slos") && change.serviceIds.length > 0 && !["completed", "failed", "cancelled", "rejected"].includes(change.status) ? (await listSlos()).filter((slo) => change.serviceIds.includes(slo.serviceId) && ["exhausted", "burning"].includes(slo.status.state)) : [];
   const actions = availableActions(change.status).filter((action) => canWrite(user, CHANGE_RULES[action].permission));
   const stage = STAGES.indexOf(change.status as (typeof STAGES)[number]);
 
@@ -78,6 +82,22 @@ export default async function ChangePage({ params }: Props) {
         <Chip className={RISK[change.risk]}>{t("ch.riskIs", { risk: t(`ch.risk.${change.risk}`).toLowerCase() })}</Chip>
         <Chip>{t(`ch.kind.${change.kind}`)}</Chip>
       </div>
+
+      {spent.length > 0 ? (
+        <div className="notice">
+          <p className="font-semibold">{t("ch.budgetSpent")}</p>
+          <ul className="mt-1 text-[14px]">
+            {spent.map((slo) => (
+              <li key={slo.id}>
+                <Link href={`/slos/${slo.id}`} className="link">
+                  {slo.serviceName}: {slo.name}
+                </Link>
+                , {t(`slo.state.${slo.status.state}`).toLowerCase()}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {row.conflicts.length > 0 ? (
         <div className="notice">
@@ -121,12 +141,12 @@ export default async function ChangePage({ params }: Props) {
                       <span className={cn("mt-1 size-3 rounded-full border-2", index < stage || change.status === "completed" ? "border-safe bg-safe" : index === stage ? "border-accent bg-accent" : "border-line-strong")} />
                       {index < STAGES.length - 1 ? <span className={cn("w-0.5 flex-1", index < stage ? "bg-safe" : "bg-line-strong")} /> : null}
                     </span>
-                    <span className={cn("pb-3 text-[14.5px]", index === stage ? "font-semibold" : index > stage && "text-muted")}>{t(`ch.status.${name}`)}</span>
+                    <span className={cn("pb-3 text-[14px]", index === stage ? "font-semibold" : index > stage && "text-muted")}>{t(`ch.status.${name}`)}</span>
                   </li>
                 ))}
               </ol>
             ) : (
-              <p className="px-4 py-4 text-[15px] font-semibold">{t(`ch.status.${change.status}`)}</p>
+              <p className="px-4 py-4 text-[14px] font-semibold">{t(`ch.status.${change.status}`)}</p>
             )}
             {actions.length > 0 ? <ChangeActions id={change.id} seen={change.updatedAt.toISOString()} actions={actions} /> : null}
           </Panel>
@@ -163,7 +183,7 @@ export default async function ChangePage({ params }: Props) {
                   <li key={alert.id}>
                     <Link href={`/alerts?state=all&focus=${alert.id}`} className="flex items-center gap-3 px-4 py-2.5 text-[14px] hover:bg-surface-2">
                       <Chip className={ALERT_SEVERITY[alert.severity]}>{t(`al.sev.${alert.severity}`)}</Chip>
-                      <span className="min-w-0 flex-1 truncate">{alert.title}</span>
+                      <span className="min-w-0 flex-1 truncate">{alertText(alert.title, alert.source, locale, t)}</span>
                     </Link>
                   </li>
                 ))}

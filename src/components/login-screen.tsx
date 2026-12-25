@@ -106,7 +106,7 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
               </button>
             </div>
           ) : (
-            <p className="text-[13.5px] text-muted">{t("login.forgot")}</p>
+            <p className="text-[13px] text-muted">{t("login.forgot")}</p>
           )}
         </form>
         <div className="-mx-2 flex gap-1" role="group" aria-label={t("common.language")}>
@@ -120,8 +120,8 @@ export function LoginScreen({ effects, workspaceName }: { effects: Effects; work
       <aside className="login-sky">
         <AuroraScene variant="login" effects={effects} />
         <div className="absolute bottom-0 left-0 max-w-[620px] space-y-3 px-12 pb-9 max-lg:hidden">
-          <p className="text-balance font-display text-[clamp(20px,1.8vw,27px)] font-medium leading-[1.35] tracking-[-0.03em]">{t("login.hero")}</p>
-          <p className="text-[15px] text-muted">{t("login.heroHint")}</p>
+          <p className="text-balance text-[clamp(20px,1.8vw,27px)] font-medium leading-[1.35] [font-stretch:88%]">{t("login.hero")}</p>
+          <p className="text-[14px] text-muted">{t("login.heroHint")}</p>
         </div>
       </aside>
     </div>

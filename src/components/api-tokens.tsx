@@ -25,10 +25,10 @@ export function ApiTokens({ tokens, baseUrl }: { tokens: Awaited<ReturnType<type
     <>
       <ul className="divide-y divide-line">
         {tokens.map((item) => (
-          <li key={item.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 text-[14.5px]">
+          <li key={item.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 text-[14px]">
             <span className="flex-1 basis-48">
               <span className="font-medium">{item.name}</span>
-              <span className="block text-[13.5px] text-muted">
+              <span className="block text-[13px] text-muted">
                 <span className="font-mono">{item.prefix}…</span>, {t(item.readOnly ? "tok.readOnly" : "tok.full")}
               </span>
             </span>

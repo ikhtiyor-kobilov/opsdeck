@@ -3,13 +3,21 @@ import { db } from "@/db";
 import { loginChallenges, rateLimits } from "@/db/schema";
 import { createLogger, serializeError } from "@/lib/logger";
 import { releaseSuppressed } from "@/lib/ops/alerts";
+import { sweepBackups } from "@/lib/ops/backups";
+import { sweepMonitorAlerts } from "@/lib/ops/monitors";
+import { sweepHandoffs } from "@/lib/ops/oncall-store";
 import { runEscalations } from "@/lib/ops/paging";
+import { sweepSloAlerts } from "@/lib/ops/slos";
 import { sweepOverdueTasks } from "@/lib/ops/tasks";
 
 const log = createLogger("sweeps");
 let running = false;
 
 const JOBS: [string, () => Promise<unknown>][] = [
+  ["hand over shifts", () => sweepHandoffs()],
+  ["watch certificates", () => sweepMonitorAlerts()],
+  ["watch error budgets", () => sweepSloAlerts()],
+  ["watch backups", () => sweepBackups()],
   ["release suppressed alerts", () => releaseSuppressed()],
   ["escalate alerts", () => runEscalations()],
   ["tell people about overdue tasks", () => sweepOverdueTasks()],

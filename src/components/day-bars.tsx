@@ -15,7 +15,7 @@ export function DayBars({ title, dayLabel, data }: { title: string; dayLabel: st
         <h2 className="text-[16px]">{title}</h2>
         <p className="text-[13px] text-muted">
           {shown ? `${shown.label} ` : ""}
-          <span className="figure text-[19px] text-ink">{shown ? shown.value : total}</span>
+          <span className="figure text-[20px] text-ink">{shown ? shown.value : total}</span>
         </p>
       </figcaption>
       <div className="relative mt-3" aria-hidden onPointerLeave={() => setActive(null)}>
@@ -27,7 +27,7 @@ export function DayBars({ title, dayLabel, data }: { title: string; dayLabel: st
             </div>
           ))}
         </div>
-        <div className="figure mt-1 flex justify-between text-[12.5px] text-muted">
+        <div className="figure mt-1 flex justify-between text-[12px] text-muted">
           <span>{data[0]?.label}</span>
           <span>{data[middle]?.label}</span>
           <span>{data.at(-1)?.label}</span>

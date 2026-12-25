@@ -3,15 +3,16 @@ import { db } from "@/db";
 import { services } from "@/db/schema";
 import { json, readBody, withAuth, withWriter } from "@/lib/api";
 import { logActivity } from "@/lib/auth";
-import { listServicesWithHealth } from "@/lib/queries";
+import { loadCatalogue, setDependencies } from "@/lib/ops/catalogue";
 import { slugify } from "@/lib/utils";
 import { serviceInputSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export const GET = withAuth(async () => {
-  const rows = await listServicesWithHealth();
-  return json({ services: rows.map(({ service, ...counters }) => ({ ...service, ...counters })) });
+  const { services: rows } = await loadCatalogue();
+  // `status` stays what a person declared; `health` is what the console has worked out.
+  return json({ services: rows.map(({ service, ...rest }) => ({ ...service, ...rest })) });
 });
 
 export const POST = withWriter(async ({ user, request }) => {
@@ -33,8 +34,10 @@ export const POST = withWriter(async ({ user, request }) => {
       repoUrl: input.repoUrl || null,
       dashboardUrl: input.dashboardUrl || null,
       logsUrl: input.logsUrl || null,
+      scheduleId: input.scheduleId ?? null,
     })
     .returning();
+  if (input.dependsOn?.length) await setDependencies(created.id, input.dependsOn);
 
   await logActivity({
     actorId: user.id,

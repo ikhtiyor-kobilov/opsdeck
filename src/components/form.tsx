@@ -71,7 +71,7 @@ export function useAction() {
 export function ErrorNote({ children, className }: { children: ReactNode; className?: string }) {
   if (!children) return null;
   return (
-    <p role="alert" className={cn("rounded-control border border-fire/50 bg-fire/12 px-3 py-2 text-[13.5px] text-danger", className)}>
+    <p role="alert" className={cn("rounded-control border border-fire/50 bg-fire/12 px-3 py-2 text-[13px] text-danger", className)}>
       {children}
     </p>
   );
@@ -113,7 +113,7 @@ export function ActionButton({
   if (asking) {
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
-        <span className="text-[13.5px]">{confirm}</span>
+        <span className="text-[13px]">{confirm}</span>
         <button type="button" autoFocus onClick={go} disabled={pending} className="btn btn-danger btn-sm">
           {pending ? <Loader2 size={14} className="animate-spin" /> : null}
           {t("common.yes")}

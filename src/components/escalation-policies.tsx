@@ -10,14 +10,15 @@ import { SEVERITIES } from "@/lib/ops/options";
 
 type Named = { id: number; name: string };
 type Role = { key: string; label: string };
-type Labels = { members: Named[]; roles: Role[] };
+type Labels = { members: Named[]; roles: Role[]; schedules: Named[] };
 
-function useTargetLabel({ members, roles }: Labels) {
+function useTargetLabel({ members, roles, schedules }: Labels) {
   const { t } = useI18n();
   return (target: string) => {
     const [type, ...rest] = target.split(":");
     const value = rest.join(":");
     if (type === "role") return t("esc.role", { role: roles.find((role) => role.key === value)?.label ?? value });
+    if (type === "schedule") return t("esc.schedule", { name: schedules.find((row) => String(row.id) === value)?.name ?? t("esc.unknown") });
     if (type === "user") return members.find((member) => String(member.id) === value)?.name ?? t("esc.unknown");
     return t("esc.channel");
   };
@@ -35,7 +36,7 @@ function Steps({ steps, ...labels }: Labels & { steps: EscalationStep[] }) {
           <li key={index} className="flex items-center">
             {index > 0 ? <span className="h-0.5 w-6 bg-line-strong" aria-hidden /> : null}
             <span className="rounded-control border border-line-strong px-3 py-1.5">
-              <span className="block text-[14.5px] font-semibold leading-tight">{step.delayMinutes === 0 ? t("esc.atOnce") : t("esc.after", { count: step.delayMinutes })}</span>
+              <span className="block text-[14px] font-semibold leading-tight">{step.delayMinutes === 0 ? t("esc.atOnce") : t("esc.after", { count: step.delayMinutes })}</span>
               <span className="block text-[14px]">{label(step.target)}</span>
             </span>
           </li>
@@ -44,12 +45,21 @@ function Steps({ steps, ...labels }: Labels & { steps: EscalationStep[] }) {
   );
 }
 
-function StepTarget({ value, onChange, members, roles }: Labels & { value: string; onChange: (target: string) => void }) {
+function StepTarget({ value, onChange, members, roles, schedules }: Labels & { value: string; onChange: (target: string) => void }) {
   const { t } = useI18n();
   return (
     <div className="flex min-w-40 flex-1">
       <select className="input" aria-label={t("esc.who")} value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="channel">{t("esc.channel")}</option>
+        {schedules.length > 0 ? (
+          <optgroup label={t("nav.oncall")}>
+            {schedules.map((row) => (
+              <option key={row.id} value={`schedule:${row.id}`}>
+                {t("esc.schedule", { name: row.name })}
+              </option>
+            ))}
+          </optgroup>
+        ) : null}
         <optgroup label={t("team.role")}>
           {roles.map((role) => (
             <option key={role.key} value={`role:${role.key}`}>
@@ -129,7 +139,7 @@ function PolicyForm({ policy, services, onDone, fallback, ...labels }: Labels & 
   );
 }
 
-export function EscalationPolicies({ policies, services, members, roles, fallback }: Labels & { policies: EscalationPolicy[]; services: Named[]; fallback: EscalationStep[] }) {
+export function EscalationPolicies({ policies, services, members, roles, schedules, fallback }: Labels & { policies: EscalationPolicy[]; services: Named[]; fallback: EscalationStep[] }) {
   const { t } = useI18n();
   const [open, setOpen] = useState<EscalationPolicy | "new" | null>(null);
   const hasDefault = policies.some((policy) => policy.active && policy.serviceId === null);
@@ -148,7 +158,7 @@ export function EscalationPolicies({ policies, services, members, roles, fallbac
         {policies.map((policy) => (
           <li key={policy.id} className="space-y-3 px-4 py-4">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <p className="flex-1 text-[15.5px] font-medium">
+              <p className="flex-1 text-[14px] font-medium">
                 {policy.name}
                 <span className="ml-3 text-[14px] font-normal text-muted">
                   {services.find((service) => service.id === policy.serviceId)?.name ?? t("esc.allServices")}, {t("esc.from", { severity: t(`al.sev.${policy.minSeverity}`).toLowerCase() })}
@@ -159,20 +169,20 @@ export function EscalationPolicies({ policies, services, members, roles, fallbac
                 {t("common.edit")}
               </button>
             </div>
-            <Steps steps={policy.steps} members={members} roles={roles} />
+            <Steps steps={policy.steps} members={members} roles={roles} schedules={schedules} />
           </li>
         ))}
         {hasDefault ? null : (
           <li className="space-y-3 px-4 py-4">
-            <p className="text-[15.5px] font-medium">
+            <p className="text-[14px] font-medium">
               {t("esc.builtIn")} <span className="ml-3 text-[14px] font-normal text-muted">{t("esc.builtInHint")}</span>
             </p>
-            <Steps steps={fallback} members={members} roles={roles} />
+            <Steps steps={fallback} members={members} roles={roles} schedules={schedules} />
           </li>
         )}
       </ul>
       <Sheet open={open !== null} onClose={() => setOpen(null)} title={open === "new" || open === null ? t("esc.new") : open.name}>
-        {open ? <PolicyForm key={open === "new" ? "new" : open.id} policy={open === "new" ? null : open} services={services} members={members} roles={roles} fallback={fallback} onDone={() => setOpen(null)} /> : null}
+        {open ? <PolicyForm key={open === "new" ? "new" : open.id} policy={open === "new" ? null : open} services={services} members={members} roles={roles} schedules={schedules} fallback={fallback} onDone={() => setOpen(null)} /> : null}
       </Sheet>
     </Panel>
   );

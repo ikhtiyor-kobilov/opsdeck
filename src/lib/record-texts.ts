@@ -116,6 +116,73 @@ const TEXTS: Record<string, [uz: string, ru: string]> = {
   "Edited — {a}.": ["Tahrirlandi: {a}.", "Изменено: {a}."],
   "Alert attached: {a}": ["Alert qo'shildi: {a}", "Добавлен алерт: {a}"],
   "All alerts linked to this incident have cleared.": ["Insidentga bog'langan hamma alertlar yopildi.", "Все связанные алерты закрыты."],
+
+  // on-call, monitoring, objectives
+  "created on-call schedule “{a}”": ["“{a}” navbatchilik jadvalini tuzdi", "создаёт график дежурств «{a}»"],
+  "updated on-call schedule “{a}”": ["“{a}” navbatchilik jadvalini o'zgartirdi", "меняет график дежурств «{a}»"],
+  "removed on-call schedule “{a}”": ["“{a}” navbatchilik jadvalini o'chirdi", "удаляет график дежурств «{a}»"],
+  "put {a} on call in “{b}”": ["“{b}” jadvalida navbatni {a} ga berdi", "ставит дежурным: {a}, график «{b}»"],
+  "removed an override from “{a}”": ["“{a}” jadvalidagi almashtirishni bekor qildi", "отменяет замену в графике «{a}»"],
+  "created monitor “{a}”": ["“{a}” monitorini yaratdi", "создаёт монитор «{a}»"],
+  "updated monitor “{a}”": ["“{a}” monitorini o'zgartirdi", "меняет монитор «{a}»"],
+  "removed monitor “{a}”": ["“{a}” monitorini o'chirdi", "удаляет монитор «{a}»"],
+  "issued a new address for monitor “{a}”": ["“{a}” monitori manzilini almashtirdi", "меняет адрес монитора «{a}»"],
+  "created SLO “{a}” ({b}%)": ["“{a}” SLO belgiladi ({b}%)", "задаёт SLO «{a}» ({b}%)"],
+  "updated SLO “{a}” ({b}%)": ["“{a}” SLO sozlamasini o'zgartirdi ({b}%)", "меняет SLO «{a}» ({b}%)"],
+  "removed SLO “{a}”": ["“{a}” SLO ni o'chirdi", "удаляет SLO «{a}»"],
+
+  // delivery, inventory, backups, postmortems
+  "deployed {a} to {b:env.} ({c:dep.status.})": ["{a} versiyasini chiqardi, muhit: {b} ({c})", "выкатывает {a}, окружение: {b} ({c})"],
+  "marked deployment {a} as the cause of {b}": ["{b} sababi deb {a} deployini belgiladi", "отмечает деплой {a} как причину {b}"],
+  "updated deployment {a}": ["{a} deployini o'zgartirdi", "меняет деплой {a}"],
+  "removed deployment {a}": ["{a} deployini o'chirdi", "удаляет деплой {a}"],
+  "added {a} to the inventory": ["Inventarga qo'shdi: {a}", "добавляет в инвентарь: {a}"],
+  "updated {a} in the inventory": ["Inventarda o'zgartirdi: {a}", "меняет в инвентаре: {a}"],
+  "removed {a} from the inventory": ["Inventardan o'chirdi: {a}", "удаляет из инвентаря: {a}"],
+  "created backup job “{a}”": ["“{a}” backup ishini qo'shdi", "добавляет задание бэкапа «{a}»"],
+  "updated backup job “{a}”": ["“{a}” backup ishini o'zgartirdi", "меняет задание бэкапа «{a}»"],
+  "removed backup job “{a}”": ["“{a}” backup ishini o'chirdi", "удаляет задание бэкапа «{a}»"],
+  "issued a new token for backup job “{a}”": ["“{a}” backup ishi tokenini almashtirdi", "меняет токен задания бэкапа «{a}»"],
+  "restored backup “{a}” in {b} minutes": ["“{a}” nusxasini {b} daqiqada tiklab sinadi", "проверяет восстановление «{a}» за {b} мин"],
+  "published the postmortem of {a}": ["{a} postmortemini nashr qildi", "публикует постмортем {a}"],
+  "edited the postmortem of {a}": ["{a} postmortemini tahrirladi", "редактирует постмортем {a}"],
+
+  // alerts the console raises itself
+  "{a} is down": ["{a} ishlamayapti", "{a} не работает"],
+  "No signal from {a}": ["{a} dan signal yo'q", "Нет сигнала от {a}"],
+  "Certificate of {a} has expired": ["{a} sertifikati muddati tugagan", "Истёк сертификат {a}"],
+  "Certificate of {a} expires soon": ["{a} sertifikati muddati tugayapti", "Скоро истекает сертификат {a}"],
+  "Error budget of {a} is burning": ["Xato budjeti tez sarflanyapti: {a}", "Быстро расходуется бюджет ошибок: {a}"],
+  "{a} / {b}%. {c}% of the budget in {d} h.": ["{a} / {b}%. {d} soatda budjetning {c}% i sarflandi.", "{a} / {b}%. За {d} ч ушло {c}% бюджета."],
+  "Backup {a} failed": ["{a} backupi xato bilan tugadi", "Бэкап {a} завершился ошибкой"],
+  "Backup {a} is overdue": ["{a} backupi kechikyapti", "Бэкап {a} просрочен"],
+  "Backup {a} has not been restored lately": ["{a} backupini tiklash uzoq vaqt sinalmagan", "Восстановление бэкапа {a} давно не проверяли"],
+  "Last good copy: {a} UTC. RPO: {b} h.": ["Oxirgi yaxshi nusxa: {a} UTC. RPO: {b} soat.", "Последняя хорошая копия: {a} UTC. RPO: {b} ч."],
+  "There is no good copy yet. RPO: {a} h.": ["Hali yaxshi nusxa yo'q. RPO: {a} soat.", "Хорошей копии ещё нет. RPO: {a} ч."],
+  "Restore test every {a} days.": ["Tiklash sinovi har {a} kunda kerak.", "Проверка восстановления каждые {a} дн."],
+  "The copy is less than half of its usual size": ["Nusxa odatdagidan ikki baravardan ham kichik", "Копия меньше половины обычного размера"],
+
+  // what a check found
+  "Connection refused": ["Ulanish rad etildi", "В соединении отказано"],
+  "Connection reset": ["Ulanish uzildi", "Соединение сброшено"],
+  "Host unreachable": ["Hostga yetib bo'lmadi", "Узел недоступен"],
+  "Network unreachable": ["Tarmoqqa yetib bo'lmadi", "Сеть недоступна"],
+  "Name not found": ["DNS nomi topilmadi", "Имя не найдено"],
+  "DNS did not answer": ["DNS javob bermadi", "DNS не ответил"],
+  "No such DNS record": ["Bunday DNS yozuvi yo'q", "Такой записи DNS нет"],
+  "Timed out": ["Vaqt tugadi, javob yo'q", "Истекло время ожидания"],
+  "Certificate has expired": ["Sertifikat muddati tugagan", "Срок сертификата истёк"],
+  "Self-signed certificate": ["Sertifikat o'zi imzolangan", "Самоподписанный сертификат"],
+  "Certificate is for another name": ["Sertifikat boshqa nom uchun berilgan", "Сертификат выдан на другое имя"],
+  "Certificate not trusted": ["Sertifikat ishonchli emas", "Сертификату нет доверия"],
+  "Expected text not found": ["Kutilgan matn topilmadi", "Ожидаемый текст не найден"],
+  "Forbidden text found": ["Bo'lmasligi kerak bo'lgan matn topildi", "Найден текст, которого быть не должно"],
+  "Too many redirects": ["Yo'naltirishlar juda ko'p", "Слишком много перенаправлений"],
+  "This address is not allowed": ["Bu manzilga ruxsat yo'q", "Этот адрес запрещён"],
+  "Must be host:port": ["host:port ko'rinishida bo'lishi kerak", "Нужен формат host:port"],
+  "No signal in time": ["Signal yo'q", "Нет сигнала"],
+  "The script reported a failure": ["Skript xato haqida xabar berdi", "Скрипт сообщил об ошибке"],
+  "Check failed": ["Tekshiruv bajarilmadi", "Проверка не выполнена"],
 };
 
 const PLACEHOLDER = /\{([a-z])(?::([\w.]+))?\}/g;
@@ -152,4 +219,16 @@ function stored(value: string, prefix: string, t: Lookup) {
   const key = `${prefix}${value.replace(" ", "_")}`;
   const label = t(key);
   return label === key ? value : label;
+}
+
+/** What a check or a backup reported: "target: reason" keeps the target and translates the reason. */
+export function localizeDetail(text: string, locale: string, t: Lookup): string {
+  const whole = localizeRecord(text, locale, t);
+  if (whole !== text) return whole;
+  for (let at = text.indexOf(": "); at !== -1; at = text.indexOf(": ", at + 1)) {
+    const [head, tail] = [text.slice(0, at), text.slice(at + 2)];
+    const [first, rest] = [localizeRecord(head, locale, t), localizeRecord(tail, locale, t)];
+    if (first !== head || rest !== tail) return `${first}: ${rest}`;
+  }
+  return text;
 }

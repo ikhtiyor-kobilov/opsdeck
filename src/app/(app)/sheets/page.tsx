@@ -4,6 +4,7 @@ import { Lock, Table2 } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
 import { ImportSheet, NewSheet } from "@/components/sheet-list";
 import { Time } from "@/components/time";
+import { SectionTabs } from "@/components/section-tabs";
 import { EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -22,6 +23,7 @@ export default async function SheetsPage({ searchParams }: { searchParams: Promi
   return (
     <div className="space-y-4">
       <PageHeader title={t("nav.sheets")} description={t("sh.description")} actions={canCreate ? <NewSheet /> : null} />
+      <SectionTabs section="sheets" />
       {canCreate ? <ImportSheet /> : null}
       <FilterBar placeholder={t("sh.searchTables")} />
       {sheets.length === 0 ? (
@@ -33,14 +35,14 @@ export default async function SheetsPage({ searchParams }: { searchParams: Promi
           {sheets.map((sheet) => (
             <li key={sheet.id}>
               <article className="panel sheet-card">
-                <h2 className="flex items-start gap-2.5 text-[15.5px]">
+                <h2 className="flex items-start gap-2.5 text-[14px]">
                   <Table2 size={18} className="mt-0.5 shrink-0 text-accent" aria-hidden />
                   <Link href={`/sheets/${sheet.id}`} className="stretched flex-1">
                     {sheet.title}
                   </Link>
                   {sheet.visibility === "private" ? <Lock size={14} className="mt-1 shrink-0 text-muted" aria-label={t("vis.private")} /> : null}
                 </h2>
-                <p className="line-clamp-2 text-[13.5px] text-muted">{sheet.description || sheet.columns.map((column) => column.name).join(", ")}</p>
+                <p className="line-clamp-2 text-[13px] text-muted">{sheet.description || sheet.columns.map((column) => column.name).join(", ")}</p>
                 <p className="mt-auto flex justify-between gap-3 text-[13px] text-muted">
                   <span>{t("sh.rows", { count: sheet.rowCount })}</span>
                   <Time value={sheet.updatedAt} style="relative" />

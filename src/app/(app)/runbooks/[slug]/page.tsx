@@ -93,7 +93,7 @@ export default async function RunbookPage({ params, searchParams }: Props) {
           {!activeRun && runbook.status === "published" && canRun && steps.length > 0 ? (
             <Panel className="no-print p-4">
               <RunLauncher runbookId={runbook.id} />
-              <p className="mt-2.5 text-[13.5px] text-muted">{t("rb.runHint", { count: steps.length })}</p>
+              <p className="mt-2.5 text-[13px] text-muted">{t("rb.runHint", { count: steps.length })}</p>
             </Panel>
           ) : null}
           <Panel as="section">
@@ -156,7 +156,7 @@ export default async function RunbookPage({ params, searchParams }: Props) {
               <ul className="divide-y divide-line">
                 {data.runHistory.map((run) => (
                   <li key={run.id} className="flex items-center gap-3 px-4 py-2.5 text-[14px]">
-                    <span className="figure text-[14.5px]">
+                    <span className="figure text-[14px]">
                       {run.steps.filter((step) => step.done).length}/{run.steps.length}
                     </span>
                     <span className="min-w-0 flex-1 truncate">
@@ -194,7 +194,7 @@ export default async function RunbookPage({ params, searchParams }: Props) {
                 {data.revisions.map((revision) => (
                   <li key={revision.id}>
                     <Link href={`/runbooks/${runbook.slug}?version=${revision.version}`} aria-current={revision.version === shown.version ? "true" : undefined} className={cn("flex gap-3 px-4 py-2.5 text-[14px] hover:bg-surface-2", revision.version === shown.version && "bg-surface-2")}>
-                      <span className="figure w-7 text-[14.5px]">{revision.version}</span>
+                      <span className="figure w-7 text-[14px]">{revision.version}</span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{revision.note ?? t("rb.noNote")}</span>
                         <span className="block text-[13px] text-muted">

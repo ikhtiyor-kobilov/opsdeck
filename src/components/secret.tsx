@@ -38,7 +38,7 @@ export function SecretOnce({ label, value }: { label: string; value: string }) {
         <code className="flex-1 break-all font-mono text-[14px]">{value}</code>
         <CopyButton text={value} />
       </div>
-      <p className="mt-2 text-[13.5px]">{t("common.shownOnce")}</p>
+      <p className="mt-2 text-[13px]">{t("common.shownOnce")}</p>
     </div>
   );
 }

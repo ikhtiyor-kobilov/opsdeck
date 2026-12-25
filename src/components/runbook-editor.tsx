@@ -119,7 +119,7 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
           <section className="panel space-y-3 p-4">
             <div>
               <h2 className="text-[16px]">{t("rb.template")}</h2>
-              <p className="mt-0.5 text-[13.5px] text-muted">{t("rb.templateHint")}</p>
+              <p className="mt-0.5 text-[13px] text-muted">{t("rb.templateHint")}</p>
             </div>
             <ul className="grid gap-2 sm:grid-cols-2">
               {templates
@@ -127,7 +127,7 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
                 .map((template) => (
                   <li key={template.id}>
                     <button type="button" onClick={() => start(template)} className="template-card">
-                      <span className="flex items-start gap-2.5 text-[14.5px] font-medium leading-snug">
+                      <span className="flex items-start gap-2.5 text-[14px] font-medium leading-snug">
                         {template.track ? <TrackIcon track={template.track} size={17} className="mt-0.5" /> : <FileText size={17} className="mt-0.5 shrink-0 text-muted" />}
                         {template.title}
                       </span>

@@ -73,7 +73,7 @@ export async function deleteWebhook(token: string) {
   return callApi<boolean>("deleteWebhook", { drop_pending_updates: false }, token);
 }
 
-export const COMMANDS = ["task", "tasks", "note", "find", "reminders", "alerts", "status", "mute", "unmute", "help"] as const;
+export const COMMANDS = ["task", "tasks", "note", "find", "reminders", "alerts", "status", "oncall", "mute", "unmute", "help"] as const;
 
 /** Telegram picks the list by the language of the reader's app; the one without a code is the fallback. */
 export async function setBotCommands(token: string) {

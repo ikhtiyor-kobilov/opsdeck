@@ -40,11 +40,6 @@ export const work = {
   "inc.updatePlaceholder": ["Nimani bildingiz yoki o'zgartirdingiz?", "What did you find out or change?", "Что узнали или изменили?"],
   "inc.editDetails": ["Ma'lumotlarni tahrirlash", "Edit the details", "Изменить данные"],
   "inc.postmortem": ["Tahlil", "Postmortem", "Разбор"],
-  "inc.rootCause": ["Asosiy sabab", "Root cause", "Корневая причина"],
-  "inc.rootCauseHint": ["Nima buzildi va nega?", "What broke, and why?", "Что сломалось и почему?"],
-  "inc.resolution": ["Yechim", "Resolution", "Решение"],
-  "inc.resolutionHint": ["Qanday tuzatildi va qanday tekshirildi?", "How was it fixed, and how was that checked?", "Как исправили и как проверили?"],
-  "inc.savePostmortem": ["Tahlilni saqlash", "Save the postmortem", "Сохранить разбор"],
   "inc.followUps": ["Keyingi ishlar", "Follow-ups", "Последующие задачи"],
   "inc.noFollowUps": ["Takrorlanmasligi uchun nima qilish kerak? Vazifa qo'shing.", "What will stop this from happening again? Add a task.", "Что нужно, чтобы это не повторилось? Добавьте задачу."],
   "inc.addFollowUp": ["Vazifa qo'shish", "Add a follow-up", "Добавить задачу"],
@@ -215,8 +210,6 @@ export const work = {
   "rb.md.block": ["Kod bloki", "Code block", "Блок кода"],
   "rb.md.table": ["Jadval", "Table", "Таблица"],
 
-  "svcs.allHealthy": ["Hammasi ishlayapti: {{count}}", "All running: {{count}}", "Все работают: {{count}}"],
-  "svcs.unhealthy": ["Muammoli: {{count}} / {{total}}", "With a problem: {{count}} of {{total}}", "С проблемой: {{count}} из {{total}}"],
   "svcs.none": ["Servis hali yo'q", "No services yet", "Сервисов пока нет"],
   "svcs.noneHint": ["API, ma'lumotlar bazasi, CI/CD, monitoring kabi tizimlarni qo'shing: runbook, alert va insidentlar ularga bog'lanadi.", "Add the systems you run: APIs, databases, CI/CD, monitoring. Runbooks, alerts and incidents attach to them.", "Добавьте свои системы: API, базы данных, CI/CD, мониторинг. К ним привязываются ранбуки, алерты и инциденты."],
   "svcs.new": ["Yangi servis", "New service", "Новый сервис"],
@@ -228,7 +221,6 @@ export const work = {
   "svcs.field.dashboardUrl": ["Dashboard", "Dashboard", "Дашборд"],
   "svcs.field.logsUrl": ["Jurnallar", "Logs", "Логи"],
   "svcs.field.repoUrl": ["Repozitoriy", "Repository", "Репозиторий"],
-  "svcs.noAlerts": ["Yopilmagan alert yo'q.", "No live alerts.", "Активных алертов нет."],
   "svcs.noRunbooks": ["Runbook bog'lanmagan.", "No runbooks linked.", "Ранбуки не привязаны."],
   "svcs.noIncidents": ["Insident bo'lmagan.", "No incidents.", "Инцидентов не было."],
 } as const;

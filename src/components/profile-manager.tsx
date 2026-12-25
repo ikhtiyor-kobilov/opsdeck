@@ -68,7 +68,7 @@ export function Sessions({ sessions }: { sessions: Awaited<ReturnType<typeof lis
     <>
       <ul className="divide-y divide-line">
         {sessions.map((session) => (
-          <li key={session.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 text-[14.5px]">
+          <li key={session.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5 text-[14px]">
             <span className="flex-1 basis-48 font-medium">
               {browserName(session.userAgent)}
               {systemName(session.userAgent)}

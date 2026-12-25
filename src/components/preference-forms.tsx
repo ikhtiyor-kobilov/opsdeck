@@ -34,7 +34,7 @@ function Choices<T extends string>({ label, hint, value, options, onChange }: { 
         {options.map((option) => (
           <label key={option.value} className={cn("choice", option.value === value && "is-on")}>
             <input type="radio" name={label} className="sr-only" checked={option.value === value} onChange={() => onChange(option.value)} />
-            <span className="flex items-center gap-2 text-[15px] font-medium">{option.label}</span>
+            <span className="flex items-center gap-2 text-[14px] font-medium">{option.label}</span>
             {option.hint ? <span className="text-[13px] text-muted">{option.hint}</span> : null}
           </label>
         ))}

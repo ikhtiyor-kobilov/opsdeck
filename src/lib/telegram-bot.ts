@@ -6,6 +6,8 @@ import { baseUrl } from "@/lib/base-url";
 import { MAX_FILE_BYTES } from "@/lib/knowledge/options";
 import { noteTitle } from "@/lib/markdown";
 import { acknowledgeAlert } from "@/lib/ops/alert-state";
+import { onCallNow } from "@/lib/ops/oncall-store";
+import { alertText } from "@/lib/ops/service-board";
 import { searchEverything } from "@/lib/ops/search";
 import { createTask, finishTask } from "@/lib/ops/tasks";
 import { taskSchema } from "@/lib/ops/validation";
@@ -130,7 +132,7 @@ async function savePicture(member: Member, message: NonNullable<TelegramUpdate["
 
 type Command = (typeof COMMANDS)[number];
 /** Commands of a closed section are neither listed nor answered. */
-const COMMAND_SECTION: Partial<Record<Command, SectionKey>> = { task: "tasks", tasks: "tasks", note: "notes", reminders: "reminders", alerts: "alerts", status: "incidents" };
+const COMMAND_SECTION: Partial<Record<Command, SectionKey>> = { task: "tasks", tasks: "tasks", note: "notes", reminders: "reminders", alerts: "alerts", status: "incidents", oncall: "oncall" };
 
 export async function handleTelegramUpdate(update: TelegramUpdate): Promise<TelegramResult> {
   const { botToken } = (await getSettings()).telegram;
@@ -214,12 +216,20 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<Tele
     }
     case "/alerts": {
       const live = await db
-        .select({ title: alerts.title, severity: alerts.severity, status: alerts.status })
+        .select({ title: alerts.title, source: alerts.source, severity: alerts.severity, status: alerts.status })
         .from(alerts)
         .where(inArray(alerts.status, ["firing", "acknowledged"]))
         .orderBy(alerts.status, alerts.severity, desc(alerts.createdAt))
         .limit(10);
-      return sendTelegramMessage(chat, live.length === 0 ? say("al.allClear") : live.map((row) => `<b>${say(`al.sev.${row.severity}`)}</b> ${escapeHtml(row.title)} (${say(`al.status.${row.status}`).toLowerCase()})`).join("\n"));
+      return sendTelegramMessage(chat, live.length === 0 ? say("al.allClear") : live.map((row) => `<b>${say(`al.sev.${row.severity}`)}</b> ${escapeHtml(alertText(row.title, row.source, member.locale, say))} (${say(`al.status.${row.status}`).toLowerCase()})`).join("\n"));
+    }
+    case "/oncall": {
+      const duty = await onCallNow();
+      const names = new Map((await db.select({ id: users.id, name: users.name }).from(users)).map((row) => [row.id, row.name]));
+      return sendTelegramMessage(
+        chat,
+        duty.length === 0 ? say("oc.none") : duty.map(({ schedule, current }) => `<b>${escapeHtml(schedule.name)}</b>: ${current ? `${escapeHtml(names.get(current.userId) ?? "")}, ${say("oc.until", { time: formatInZone(current.end, member.timezone, "datetime", member.locale) })}` : say("oc.nobody")}`).join("\n"),
+      );
     }
     case "/reminders": {
       const rows = await db

@@ -43,7 +43,7 @@ export function NoteCard({ note, mine }: { note: NoteCardData; mine: boolean }) 
   const html = useMemo(() => renderMarkdown(noteBody(note.title, note.body), calloutLabels(t)), [note.title, note.body, t]);
   return (
     <article className="panel note-card">
-      <h2 className="flex items-start gap-2 text-[15.5px]">
+      <h2 className="flex items-start gap-2 text-[14px]">
         <Link href={`/notes/${note.id}`} className="stretched flex-1">
           {note.title || t("note.untitled")}
         </Link>
@@ -135,7 +135,7 @@ export function NoteEditor({ note, canEdit, canControl }: { note: Document; canE
     <div className="space-y-4">
       <header className="flex flex-wrap items-start gap-3">
         {writing ? (
-          <input aria-label={t("note.title")} maxLength={160} placeholder={t("note.titleHint")} className="input flex-1 basis-72 text-[18px] font-semibold" value={form.title} onChange={(event) => edit({ title: event.target.value })} />
+          <input aria-label={t("note.title")} maxLength={160} placeholder={t("note.titleHint")} className="input flex-1 basis-72 text-[16px] font-semibold" value={form.title} onChange={(event) => edit({ title: event.target.value })} />
         ) : (
           <h1 className="min-w-0 flex-1 basis-72 text-[clamp(18px,1.9vw,23px)]">{form.title || t("note.untitled")}</h1>
         )}
@@ -152,7 +152,7 @@ export function NoteEditor({ note, canEdit, canControl }: { note: Document; canE
           ) : null}
         </div>
       </header>
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-muted" aria-live="polite">
+      <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-muted" aria-live="polite">
         <span className="inline-flex items-center gap-1.5">
           {flags.visibility === "team" ? <Users size={14} /> : <Lock size={14} />} {t(flags.visibility === "team" ? "vis.team" : "vis.private")}
         </span>
@@ -185,7 +185,7 @@ export function NoteEditor({ note, canEdit, canControl }: { note: Document; canE
             <input className="input" placeholder={t("rb.tagsHint")} value={form.tags} onChange={(event) => edit({ tags: event.target.value })} />
           </label>
         ) : (
-          <p className="text-[13.5px] text-muted">{form.tags}</p>
+          <p className="text-[13px] text-muted">{form.tags}</p>
         )}
         <div className="flex flex-wrap items-start gap-2">
           {canControl && canEdit ? (

@@ -42,7 +42,7 @@ export default async function TeamPage() {
                   <span className="flex items-center gap-3">
                     <Avatar name={member.name} accent={member.accent} size={34} className={cn(!member.active && "bg-surface-2 text-muted")} />
                     <span>
-                      <span className="block text-[15px] font-medium">
+                      <span className="block text-[14px] font-medium">
                         {member.name}
                         {member.active ? null : <span className="ml-2 text-[13px] font-normal text-danger">{t("team.blocked")}</span>}
                       </span>

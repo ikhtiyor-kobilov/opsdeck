@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Lock, Pin, Plus } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
 import { Time } from "@/components/time";
+import { SectionTabs } from "@/components/section-tabs";
 import { Chip, EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -33,6 +34,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-4">
       <PageHeader title={t("nav.documents")} description={t("doc.description")} actions={canCreate ? create : null} />
+      <SectionTabs section="documents" />
       <nav className="tabs" aria-label={t("doc.kind")}>
         {["", ...PAPER_KINDS].map((kind) => (
           <Link key={kind} href={tab(kind)} className="tab" aria-current={(params.kind ?? "") === kind ? "page" : undefined}>
@@ -52,7 +54,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
             {papers.map((paper) => (
               <li key={paper.id} className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3 transition-colors hover:bg-surface-2">
                 <div className="min-w-0 flex-1 basis-72">
-                  <Link href={`/documents/${paper.id}`} className="flex items-center gap-2 text-[15px] font-medium hover:underline">
+                  <Link href={`/documents/${paper.id}`} className="flex items-center gap-2 text-[14px] font-medium hover:underline">
                     {paper.pinned ? <Pin size={14} className="shrink-0 text-accent" aria-label={t("note.pinned")} /> : null}
                     {paper.title}
                     {paper.visibility === "private" ? <Lock size={14} className="shrink-0 text-muted" aria-label={t("vis.private")} /> : null}

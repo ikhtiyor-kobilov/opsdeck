@@ -26,7 +26,7 @@ export function ChangeCalendar({ title, empty, locale, timeZone, days, end, now,
           <div className="relative min-w-[760px]">
             <div className="flex border-b border-line-strong">
               {days.map((day, index) => (
-                <span key={day.key} className={cn("flex-1 border-l border-line px-1.5 pb-1.5 text-[12.5px] font-medium leading-tight", index === 0 ? "text-ink" : "text-muted")}>
+                <span key={day.key} className={cn("flex-1 border-l border-line px-1.5 pb-1.5 text-[12px] font-medium leading-tight", index === 0 ? "text-ink" : "text-muted")}>
                   {formatInZone(day.start, timeZone, "day", locale)}
                 </span>
               ))}
