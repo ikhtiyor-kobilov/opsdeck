@@ -98,7 +98,7 @@ export const teamInputSchema = z.object({
   role: z.enum(["admin", "editor", "operator", "viewer"]).default("viewer"),
   team: z.string().max(80).optional().nullable(),
   password: z.string().min(10, "At least 10 characters").max(200),
-  accent: z.enum(["cyan", "violet", "emerald", "amber", "rose"]).default("cyan"),
+  accent: z.enum(["cyan", "violet", "emerald", "amber", "rose"]).optional(),
 });
 
 export const teamPatchSchema = z.object({

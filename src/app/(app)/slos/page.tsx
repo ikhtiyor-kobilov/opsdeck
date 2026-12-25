@@ -27,6 +27,9 @@ export default async function SlosPage() {
   const slos = [...all].sort((a, b) => ORDER.indexOf(a.status.state) - ORDER.indexOf(b.status.state));
   const count = (...states: string[]) => slos.filter((slo) => states.includes(slo.status.state)).length;
 
+  // A spent budget can go on burning, so this is asked of the alert rules and not of the state.
+  const burning = slos.filter((slo) => slo.status.firing?.severity === "critical").length;
+
   return (
     <div className="space-y-4">
       <PageHeader title={t("nav.slos")} description={t("slo.description")} actions={canManage ? <NewSlo services={services} monitors={monitors} /> : null} />
@@ -39,7 +42,7 @@ export default async function SlosPage() {
           <Readouts
             items={[
               { label: t("slo.met"), value: `${slos.filter((slo) => slo.status.budgetLeft !== null && slo.status.budgetLeft > 0).length}/${slos.length - count("no_data")}` },
-              { label: t("slo.state.burning"), value: count("burning"), tone: count("burning") > 0 ? "danger" : "default" },
+              { label: t("slo.state.burning"), value: burning, tone: burning > 0 ? "danger" : "default" },
               { label: t("slo.state.exhausted"), value: count("exhausted"), tone: count("exhausted") > 0 ? "danger" : "default" },
               { label: t("slo.state.at_risk"), value: count("at_risk"), tone: count("at_risk") > 0 ? "warn" : "default" },
             ]}
@@ -63,10 +66,10 @@ export default async function SlosPage() {
                   return (
                     <tr key={slo.id}>
                       <td>
-                        <Link href={`/slos/${slo.id}`} className="block font-medium hover:underline">
+                        <Link href={`/slos/${slo.id}`} className="block w-fit pt-0.5 font-medium hover:underline">
                           {slo.name}
                         </Link>
-                        <SectionLink href={`/services/${slo.serviceSlug}`} className="text-[13px] text-muted hover:underline">
+                        <SectionLink href={`/services/${slo.serviceSlug}`} className="inline-block py-1 text-[13px] text-muted hover:underline">
                           {slo.serviceName}
                         </SectionLink>
                       </td>

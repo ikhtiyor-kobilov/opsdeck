@@ -33,7 +33,7 @@ const PER_KIND = 8;
  * raised itself about a backup, a certificate or an SLO stands for the thing it
  * is about, so nothing is listed twice.
  */
-export async function loadAttention(userId: number, open: ReadonlySet<SectionKey>, canApprove: boolean): Promise<AttentionItem[]> {
+export async function loadAttention(userId: number, open: ReadonlySet<SectionKey>, canApprove: boolean): Promise<{ items: AttentionItem[]; budgets: number }> {
   const when = <T,>(section: SectionKey, query: () => Promise<T[]>): Promise<T[]> => (open.has(section) ? query() : Promise.resolve([]));
   const now = new Date();
   const [live, openIncidents, slos, backups, certificates, approvals, late, machines] = await Promise.all([
@@ -79,5 +79,5 @@ export async function loadAttention(userId: number, open: ReadonlySet<SectionKey
     ...machines.map<AttentionItem>((asset) => ({ key: `asset-${asset.id}`, kind: "asset", urgency: 2, title: asset.name, context: asset.os, reason: `as.issue.${asset.issues.includes("support_over") ? "support_over" : "no_backup"}`, href: `/assets/${asset.id}`, since: null })),
   ];
   // Sorting is stable, so within one urgency the order above holds: alerts, incidents, budgets, backups.
-  return items.sort((a, b) => a.urgency - b.urgency);
+  return { items: items.sort((a, b) => a.urgency - b.urgency), budgets: slos.length };
 }

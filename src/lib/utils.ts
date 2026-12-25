@@ -93,6 +93,13 @@ export const INCIDENT_STATUS = {
 } as const;
 export type IncidentStatusKey = keyof typeof INCIDENT_STATUS;
 
+export const DEPLOYMENT_LOOK = {
+  in_progress: "bg-caution/15 text-info ring-caution/50",
+  succeeded: "bg-safe/15 text-ok ring-safe/50",
+  failed: "bg-fire text-white ring-transparent",
+  rolled_back: "bg-alarm/15 text-hot ring-alarm/50",
+} as const;
+
 export const SERVICE_STATUS = {
   operational: { className: "text-ok", dot: "bg-safe" },
   degraded: { className: "text-warn", dot: "bg-solar" },

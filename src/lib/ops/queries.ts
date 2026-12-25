@@ -119,7 +119,7 @@ export async function listRunbooksFor(serviceIds: number[]) {
 /** What a service page needs from the operations side. */
 export async function getServiceOps(serviceId: number) {
   const [live, planned] = await Promise.all([
-    db.select({ id: alerts.id, title: alerts.title, source: alerts.source, severity: alerts.severity, status: alerts.status, startsAt: alerts.startsAt }).from(alerts).where(and(eq(alerts.serviceId, serviceId), ne(alerts.status, "resolved"))).orderBy(asc(alerts.status), desc(alerts.startsAt)).limit(20),
+    db.select({ id: alerts.id, title: alerts.title, source: alerts.source, severity: alerts.severity, status: alerts.status, startsAt: alerts.startsAt }).from(alerts).where(and(eq(alerts.serviceId, serviceId), ne(alerts.status, "resolved"))).orderBy(asc(alerts.severity), asc(alerts.status), desc(alerts.startsAt)).limit(20),
     db.select({ id: changes.id, ref: changes.ref, title: changes.title, status: changes.status, plannedStart: changes.plannedStart }).from(changes).where(and(sql`${serviceId} = any(${changes.serviceIds})`, inArray(changes.status, ["pending_approval", "approved", "in_progress"]))).orderBy(asc(changes.plannedStart)).limit(10),
   ]);
   return { alerts: live, changes: planned };

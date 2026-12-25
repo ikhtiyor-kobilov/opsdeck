@@ -14,7 +14,7 @@ import { type AttentionKind, loadAttention } from "@/lib/ops/attention";
 import { loadCatalogue } from "@/lib/ops/catalogue";
 import { listDeployments } from "@/lib/ops/deployments";
 import { onCallNow } from "@/lib/ops/oncall-store";
-import { getDeck, getSetup, listAlerts, listMemberOptions } from "@/lib/ops/queries";
+import { getDeck, getPulse, getSetup, listAlerts, listMemberOptions } from "@/lib/ops/queries";
 import { alertText, serviceTiles } from "@/lib/ops/service-board";
 import { hasPermission } from "@/lib/rbac";
 import type { SectionKey } from "@/lib/sections";
@@ -42,9 +42,10 @@ export default async function DeckPage() {
   const [user, { t, locale }, settings] = await Promise.all([requireUser(), getI18n(), getSettings()]);
   const open = await sectionsFor(user.role);
   const allowed = (section: SectionKey, permission: string) => open.has(section) && hasPermission(user.role, permission);
-  const [deck, attention, alerts, catalogue, duty, deployments, members, setup] = await Promise.all([
+  const [deck, { items: attention, budgets }, pulse, alerts, catalogue, duty, deployments, members, setup] = await Promise.all([
     getDeck(user.id, open),
     loadAttention(user.id, open, hasPermission(user.role, "change:approve")),
+    getPulse(user.id, open),
     open.has("alerts") ? listAlerts({ state: "live", limit: 100 }) : [],
     open.has("services") || open.has("monitors") ? loadCatalogue() : null,
     open.has("oncall") ? onCallNow() : [],
@@ -53,9 +54,8 @@ export default async function DeckPage() {
     getSetup(),
   ]);
   const now = new Date();
-  const count = (kind: AttentionKind) => attention.filter((item) => item.kind === kind).length;
   const urgent = attention.filter((item) => item.urgency === 0).length;
-  const firing = alerts.filter((alert) => alert.status === "firing").length;
+  const { firing } = pulse;
   const troubled = catalogue?.services.filter((row) => row.health.status !== "operational" && row.health.status !== "maintenance") ?? [];
   const steps = SETUP.filter((step) => allowed(step.section, step.permission));
   const undone = steps.filter((step) => !setup[step.key]);
@@ -76,11 +76,37 @@ export default async function DeckPage() {
 
   const figures = [
     ...(open.has("alerts") ? [{ label: t("al.status.firing"), value: firing, tone: firing > 0 ? ("danger" as const) : ("default" as const), href: "/alerts" }] : []),
-    ...(open.has("incidents") ? [{ label: t("deck.openIncidents"), value: count("incident"), tone: count("incident") > 0 ? ("danger" as const) : ("default" as const), href: "/incidents?status=open" }] : []),
+    ...(open.has("incidents") ? [{ label: t("deck.openIncidents"), value: pulse.incidents, tone: pulse.incidents > 0 ? ("danger" as const) : ("default" as const), href: "/incidents?status=open" }] : []),
     ...(open.has("services") && catalogue ? [{ label: t("deck.healthy"), value: `${catalogue.services.length - troubled.length}/${catalogue.services.length}`, tone: troubled.length > 0 ? ("warn" as const) : ("default" as const), href: "/services" }] : []),
-    ...(open.has("slos") ? [{ label: t("deck.budgets"), value: count("slo"), tone: count("slo") > 0 ? ("warn" as const) : ("default" as const), href: "/slos" }] : []),
-    ...(open.has("backups") ? [{ label: t("deck.backups"), value: count("backup"), tone: count("backup") > 0 ? ("warn" as const) : ("default" as const), href: "/backups" }] : []),
+    ...(open.has("slos") ? [{ label: t("deck.budgets"), value: budgets, tone: budgets > 0 ? ("warn" as const) : ("default" as const), href: "/slos" }] : []),
+    ...(open.has("backups") ? [{ label: t("deck.backups"), value: pulse.backupsBad, tone: pulse.backupsBad > 0 ? ("warn" as const) : ("default" as const), href: "/backups" }] : []),
   ];
+
+  const checklist = undone.length > 0 && steps.length > 1 ? (
+    <Panel as="section">
+      <PanelHeader title={t("setup.title")} subtitle={t("setup.hint")} action={<span className="figure text-[14px]">{steps.length - undone.length}/{steps.length}</span>} />
+      <div className="px-4 pt-4">
+        <Meter value={(steps.length - undone.length) / steps.length} label={t("setup.title")} />
+      </div>
+      <ul className="grid gap-x-6 p-2 sm:grid-cols-2 lg:grid-cols-3">
+        {steps.map((step) => (
+          <li key={step.key}>
+            {setup[step.key] ? (
+              <span className="flex items-center gap-2.5 px-2 py-2 text-[14px] text-muted">
+                <Check size={16} className="shrink-0 text-ok" aria-label={t("common.yes")} /> {t(`setup.${step.key}`)}
+              </span>
+            ) : (
+              <Link href={step.href} className="flex items-center gap-2.5 rounded-control px-2 py-2 text-[14px] font-medium hover:bg-surface-2">
+                <ChevronRight size={16} className="shrink-0 text-accent" aria-hidden /> {t(`setup.${step.key}`)}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  ) : null;
+  // On an empty console the checklist is the work. Later the queue is, and the rest of the list can wait below it.
+  const fresh = attention.length === 0 && steps.length - undone.length < 3;
 
   return (
     <div className="space-y-5">
@@ -102,29 +128,7 @@ export default async function DeckPage() {
 
       {figures.length > 0 ? <Readouts items={figures} /> : null}
 
-      {undone.length > 0 && steps.length > 1 ? (
-        <Panel as="section">
-          <PanelHeader title={t("setup.title")} subtitle={t("setup.hint")} action={<span className="figure text-[14px]">{steps.length - undone.length}/{steps.length}</span>} />
-          <div className="px-4 pt-4">
-            <Meter value={(steps.length - undone.length) / steps.length} label={t("setup.title")} />
-          </div>
-          <ul className="grid gap-x-6 p-2 sm:grid-cols-2 lg:grid-cols-3">
-            {steps.map((step) => (
-              <li key={step.key}>
-                {setup[step.key] ? (
-                  <span className="flex items-center gap-2.5 px-2 py-2 text-[14px] text-muted">
-                    <Check size={16} className="shrink-0 text-ok" aria-label={t("common.yes")} /> {t(`setup.${step.key}`)}
-                  </span>
-                ) : (
-                  <Link href={step.href} className="flex items-center gap-2.5 rounded-control px-2 py-2 text-[14px] font-medium hover:bg-surface-2">
-                    <ChevronRight size={16} className="shrink-0 text-accent" aria-hidden /> {t(`setup.${step.key}`)}
-                  </Link>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      ) : null}
+      {fresh ? checklist : null}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
@@ -185,6 +189,7 @@ export default async function DeckPage() {
               </div>
             </Panel>
           ) : null}
+          {fresh ? null : checklist}
         </div>
 
         <aside className="space-y-4">

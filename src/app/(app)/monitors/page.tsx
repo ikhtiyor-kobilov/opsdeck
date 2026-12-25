@@ -83,7 +83,7 @@ export default async function MonitorsPage({ searchParams }: { searchParams: Pro
                           <Link href={`/monitors/${monitor.id}`} className="block truncate font-medium hover:underline">
                             {monitor.name}
                           </Link>
-                          <span className={cn("block truncate text-[13px]", monitor.active && monitor.state === "down" ? "text-danger" : "text-muted")}>{monitor.active && monitor.state === "down" && monitor.lastError ? localizeDetail(monitor.lastError, locale, t) : monitor.kind === "heartbeat" ? t("mon.kind.heartbeat") : monitor.target}</span>
+                          <span className={cn("block truncate text-[13px]", monitor.active && monitor.lastError ? (monitor.state === "down" ? "text-danger" : "text-warn") : "text-muted")}>{monitor.active && monitor.lastError ? localizeDetail(monitor.lastError, locale, t) : monitor.kind === "heartbeat" ? t("mon.kind.heartbeat") : monitor.target}</span>
                         </td>
                         <td>
                           <MonitorStateChip monitor={monitor} t={t} />

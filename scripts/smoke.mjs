@@ -6,8 +6,8 @@
  *   SMOKE_BASE_URL=… SMOKE_EMAIL=… SMOKE_PASSWORD=… node scripts/smoke.mjs
  *
  * The account must be an administrator without two-step sign-in. The default
- * run removes what it creates, except records that are kept on purpose: one
- * resolved alert, one resolved SEV4 incident and one cancelled change. Engineers
+ * run removes what it creates, except records that are kept on purpose: two
+ * resolved alerts, one resolved SEV4 incident and one cancelled change. Engineers
  * are told about them like about any other.
  *
  * --full also walks through what cannot be undone: new accounts and their
@@ -83,7 +83,7 @@ function client(bearer) {
 
 const PAGES = [
   "/", "/runbooks", "/runbooks?track=sre", "/runbooks/new", "/runbooks/new?template=k8s-crashloop", "/services",
-  "/incidents", "/incidents/new", "/alerts", "/changes", "/tasks", "/reminders", "/reports",
+  "/services?view=map", "/incidents", "/incidents?view=postmortems", "/incidents/new", "/alerts", "/oncall", "/monitors", "/slos", "/deployments", "/assets", "/backups", "/changes", "/tasks", "/reminders", "/reports",
   "/notes", "/documents", "/documents/new", "/sheets", "/files",
   "/settings", "/settings?tab=appearance", "/settings?tab=menu", "/settings?tab=notifications", "/settings?tab=security",
   "/admin", "/admin/sections", "/admin/content", "/admin/content?kind=files", "/admin/team", "/admin/integrations", "/admin/workspace", "/admin/activity", "/status",
@@ -220,14 +220,87 @@ async function incidentFlow(admin, serviceId) {
   check("update is posted", (await admin.post(`/api/incidents/${id}/updates`, { body: "Smoke timeline entry" })).status === 201);
   const followUp = await admin.post("/api/tasks", { title: `Smoke follow-up ${stamp}`, kind: "followup", incidentId: id });
   check("follow-up task is created", followUp.status === 201, followUp.json);
+  const story = (body) => admin.call(`/api/incidents/${id}/postmortem`, { method: "PUT", body });
+  check("a postmortem can be drafted early, not published", (await story({ summary: "smoke" })).status === 200 && (await story({ status: "published" })).status === 409);
   const closed = await admin.patch(`/api/incidents/${id}`, { status: "resolved", rootCause: "smoke", resolution: "smoke" });
   check("resolving stamps the time", closed.json?.incident?.resolvedAt, closed.json);
+  check("and is published once it is over", (await story({ status: "published" })).json?.postmortem?.status === "published");
   check("incident page renders", (await admin.get(`/incidents/${id}`)).status === 200);
   if (followUp.json?.task) {
     const done = await admin.patch(`/api/tasks/${followUp.json.task.id}`, { status: "done" });
     check("task is finished", done.json?.task?.status === "done", done.json);
     await admin.remove(`/api/tasks/${followUp.json.task.id}`);
   }
+}
+
+/** Everything around a service: who is on duty, what watches it, what runs on it and whether it can be restored. */
+async function platformFlow(admin, service) {
+  const me = (await admin.get("/api/auth/session")).json?.user;
+  const today = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const rota = { name: `Smoke rota ${stamp}`, timezone: "Asia/Tashkent", layers: [{ id: "a", name: "Primary", userIds: [me.id], startsOn: today, handoff: "00:00", shiftDays: 7 }] };
+  const schedule = (await admin.post("/api/oncall", rota)).json?.schedule;
+  if (check("on-call schedule is created", schedule?.id, schedule)) {
+    const mine = (await admin.get("/api/oncall")).json?.schedules?.find((row) => row.id === schedule.id);
+    check("the rota says who is on duty now", mine?.onCall?.id === me.id, mine);
+    check("a rota in an unknown time zone is refused", (await admin.post("/api/oncall", { ...rota, timezone: "Mars/Base" })).status === 422);
+    const swap = await admin.post(`/api/oncall/${schedule.id}/overrides`, { userId: me.id, startsAt: inMinutes(60), endsAt: inMinutes(120) });
+    check("a shift is swapped", swap.status === 201, swap.json);
+    check("a swap cannot end before it starts", (await admin.post(`/api/oncall/${schedule.id}/overrides`, { userId: me.id, startsAt: inMinutes(120), endsAt: inMinutes(60) })).status === 422);
+    check("the service is handed to the rota", (await admin.patch(`/api/services/${service.id}`, { scheduleId: schedule.id })).status === 200);
+  }
+
+  const beat = (await admin.post("/api/monitors", { name: `Smoke cron ${stamp}`, kind: "heartbeat", intervalSeconds: 86_400, severity: "info", serviceId: service.id })).json;
+  const ping = beat?.pingUrl ? new URL(beat.pingUrl).pathname : null;
+  if (check("heartbeat monitor gives out an address", ping?.startsWith("/api/ping/odh_"), beat)) {
+    const state = async () => (await admin.get(`/api/monitors/${beat.monitor.id}`)).json?.monitor?.state;
+    const raised = async () => (await admin.get("/api/alerts")).json?.alerts?.some((alert) => alert.source === "monitor" && alert.title.includes(`Smoke cron ${stamp}`));
+    check("a script reports without signing in", (await client().get(ping)).status === 200 && (await state()) === "up");
+    await client().get(`${ping}?status=fail`);
+    check("its failure raises an alert", (await state()) === "down" && (await raised()) === true);
+    await client().get(ping);
+    check("its next success clears the alert", (await state()) === "up" && (await raised()) === false);
+    check("a made-up address is unknown", (await client().get(`/api/ping/odh_${"0".repeat(40)}`)).status === 404);
+  }
+  const probe = (await admin.post("/api/monitors", { name: `Smoke metadata ${stamp}`, kind: "http", target: "http://169.254.169.254/latest/meta-data/", failuresToAlert: 20, severity: "info" })).json?.monitor;
+  const answer = (await admin.post(`/api/monitors/${probe?.id}/check`)).json?.result;
+  check("a monitor cannot reach the metadata service of a cloud", answer?.ok === false && answer.detail === "This address is not allowed", answer);
+  check("nor read a file", (await admin.post("/api/monitors", { name: "Smoke file", kind: "http", target: "file:///etc/passwd" })).status === 422);
+
+  const slo = (await admin.post("/api/slos", { name: `Smoke SLO ${stamp}`, serviceId: service.id, target: 99, alerting: false })).json?.slo;
+  if (check("objective is set", slo?.id, slo)) {
+    await admin.post(`/api/slos/${slo.id}/events`, { good: 995, total: 1000 });
+    const counted = (await admin.get("/api/slos")).json?.slos?.find((row) => row.id === slo.id);
+    check("its events are counted against the budget", counted?.counts?.total === 1000 && Math.abs(counted.status.sli - 99.5) < 1e-6, counted?.status);
+    check("more good events than events are refused", (await admin.post(`/api/slos/${slo.id}/events`, { good: 2, total: 1 })).status === 422);
+  }
+
+  const report = (body) => admin.post("/api/deployments", { service: service.slug, environment: "staging", version: "1.0.0", externalId: `run-${stamp}`, ...body });
+  const begun = await report({ status: "in_progress", commitSha: "0123abcd" });
+  const ended = await report({ status: "succeeded" });
+  check("a pipeline run reported twice stays one deployment", begun.status === 201 && ended.status === 200 && begun.json.deployment.id === ended.json.deployment.id && ended.json.deployment.commitSha === "0123abcd", ended.json);
+
+  const facts = { name: `smoke-host-${stamp}`, addresses: ["192.0.2.10"], os: "Debian 13" };
+  const reports = await Promise.all([1, 2, 3].map(() => admin.post("/api/assets/report", facts)));
+  check("a machine that reports three times at once is listed once", reports.filter((row) => row.status === 201).length === 1 && new Set(reports.map((row) => row.json?.id)).size === 1, reports.map((row) => row.status));
+  const host = reports[0].json?.id;
+
+  const backup = (await admin.post("/api/backups", { name: `Smoke backup ${stamp}`, rpoHours: 24, serviceId: service.id, assetId: host, severity: "info" })).json;
+  if (check("backup job gives out its own token", backup?.token?.startsWith("odb_"), backup)) {
+    const sender = client(backup.token);
+    check("the script reports a copy", (await sender.post("/api/ingest/backup", { sizeBytes: 1000, durationSeconds: 3 })).status === 202);
+    check("its token opens nothing else", (await sender.get("/api/backups")).status === 401);
+    const job = (await admin.get("/api/backups")).json?.backups?.find((row) => row.id === backup.backup.id);
+    check("the copy is on record and in time", job?.health === "ok" && job.lastSuccessAt, job?.health);
+    check("a restore test is written down", (await admin.post(`/api/backups/${backup.backup.id}/restore-test`, { minutes: 12 })).status === 200);
+  }
+
+  const rests = [["/api/backups", backup?.backup?.id], ["/api/assets", host], ["/api/deployments", ended.json?.deployment?.id], ["/api/slos", slo?.id], ["/api/monitors", probe?.id], ["/api/monitors", beat?.monitor?.id]];
+  for (const [path, id] of rests) for (const page of path === "/api/assets" || path === "/api/slos" || path === "/api/monitors" ? [path.replace("/api", "")] : []) check(`page ${page}/:id`, (await admin.get(`${page}/${id}`)).status === 200);
+  const gone = [];
+  for (const [path, id] of rests) gone.push((await admin.remove(`${path}/${id}`)).status);
+  await admin.patch(`/api/services/${service.id}`, { scheduleId: null });
+  gone.push((await admin.remove(`/api/oncall/${schedule?.id}`)).status);
+  check("all of it is removed again", gone.every((status) => status === 200), gone);
 }
 
 async function runbookFlow(admin, serviceId) {
@@ -304,7 +377,7 @@ async function machineAccess(admin) {
 
   const metrics = await admin.get("/api/metrics");
   check("metrics are exposed", metrics.status === 200 && /^opscraft_alerts_firing\{/m.test(metrics.text), metrics.status);
-  for (const kind of ["incidents", "runbooks", "activity"]) check(`export ${kind}`, (await admin.get(`/api/export/${kind}`)).status === 200);
+  for (const kind of ["incidents", "runbooks", "activity", "assets", "deployments"]) check(`export ${kind}`, (await admin.get(`/api/export/${kind}`)).status === 200);
   check("live counters answer", (await admin.get("/api/pulse")).status === 200);
   check("notifications answer", Array.isArray((await admin.get("/api/notifications")).json?.items));
 }
@@ -347,6 +420,10 @@ async function people(admin) {
     ["raise an alert", "/api/alerts", { title: "viewer alert" }],
     ["declare an incident", "/api/incidents", { title: "viewer incident" }],
     ["create a task", "/api/tasks", { title: "viewer task" }],
+    ["add a monitor", "/api/monitors", { name: "viewer", kind: "tcp", target: "db:5432" }],
+    ["report a deployment", "/api/deployments", { service: "x", version: "1" }],
+    ["change the inventory", "/api/assets", { name: "viewer-host" }],
+    ["add a backup job", "/api/backups", { name: "viewer" }],
   ]) check(`viewer cannot ${name}`, (await viewer.person.post(path, body)).status === 403);
   for (const path of ["/api/team", "/api/roles", "/api/settings"]) check(`operator cannot open ${path}`, (await operator.person.get(path)).status === 403);
   const denied = await operator.person.get("/admin/activity");
@@ -402,6 +479,7 @@ async function main() {
   if (check("service is registered", service?.id)) {
     await alertFlow(admin, service.id);
     await incidentFlow(admin, service.id);
+    await platformFlow(admin, service);
     await runbookFlow(admin, service.id);
     await planningFlow(admin, service.id);
     check("service page renders", (await admin.get(`/services/${service.slug}`)).status === 200);

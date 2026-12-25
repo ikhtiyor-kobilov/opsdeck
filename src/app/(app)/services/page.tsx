@@ -61,7 +61,7 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
             </Link>
           </nav>
           {map ? (
-            <Panel>{catalogue.edges.length === 0 ? <EmptyState title={t("svcs.noMap")} description={t("svcs.noMapHint")} /> : <ServiceMap catalogue={catalogue} label={t("svcs.map")} />}</Panel>
+            <Panel>{catalogue.edges.length === 0 ? <EmptyState title={t("svcs.noMap")} description={t("svcs.noMapHint")} /> : <ServiceMap catalogue={catalogue} label={t("svcs.map")} hint={t("svcs.mapHint")} />}</Panel>
           ) : (
             <>
               <FilterBar

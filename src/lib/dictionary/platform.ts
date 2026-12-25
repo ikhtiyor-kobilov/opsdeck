@@ -395,6 +395,8 @@ export const platform = {
   "svcs.troubled": ["Muammoli", "In trouble", "С проблемами"],
   "svcs.search": ["Nomi, jamoasi yoki tavsifi", "Name, team or description", "Название, команда или описание"],
   "svcs.list": ["Ro'yxat", "List", "Список"],
+  "svcs.mapHint": ["Yuqoridagi servis pastdagisiga tayanadi. Qizil chiziq: tayangan servisda nosozlik bor.", "A service depends on the ones below it. A red line leads to a service that is failing.", "Верхний сервис зависит от нижних. Красная линия ведёт к сервису со сбоем."],
+  "pm.write": ["Tahlilni hozir boshlash", "Start writing now", "Начать писать сейчас"],
   "svcs.map": ["Bog'liqlik xaritasi", "Dependency map", "Карта зависимостей"],
   "svcs.noMap": ["Bog'liqliklar kiritilmagan", "No dependencies recorded", "Зависимости не указаны"],
   "svcs.noMapHint": ["Servisni tahrirlab, u nimaga tayanishini belgilang. Shunda sabab va ta'sir doirasi ko'rinadi.", "Edit a service and mark what it relies on. Causes and blast radius follow from that.", "Отредактируйте сервис и отметьте, на что он опирается. Отсюда видны причина и радиус поражения."],

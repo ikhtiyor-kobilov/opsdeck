@@ -60,17 +60,6 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
         <DoraPanel {...dora} t={t} />
         <p className="text-[13px] text-muted">{t("dora.note", { count: DAYS })}</p>
       </section>
-      <FilterBar
-       
-        search={false}
-        filters={[
-          { key: "service", label: t("common.service"), options: [{ value: "all", label: t("rb.allServices") }, ...services.map((row) => ({ value: row.slug, label: row.name }))] },
-          { key: "environment", label: t("dep.environment"), options: [{ value: "all", label: t("dep.allEnvironments") }, ...ENVIRONMENTS.map((value) => ({ value, label: t(`env.${value}`) }))] },
-        ]}
-      />
-      <Panel as="section" className="overflow-x-auto">
-        {rows.length === 0 ? <EmptyState title={t("dep.none")} description={t("dep.noneHint")} /> : <DeploymentTable rows={rows} t={t} editable={editable} />}
-      </Panel>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Panel as="section">
           <DayBars title={t("dep.perDay")} dayLabel={t("mon.time")} data={perDay.map((row) => ({ label: row.day.slice(5).split("-").reverse().join("."), value: row.value }))} />
@@ -91,7 +80,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
                 {byService.map((list) => (
                   <tr key={list[0]!.serviceId}>
                     <td>
-                      <SectionLink href={`/services/${list[0]!.slug}`} className="font-medium hover:underline">
+                      <SectionLink href={`/services/${list[0]!.slug}`} className="inline-block py-0.5 font-medium hover:underline">
                         {list[0]!.name}
                       </SectionLink>
                     </td>
@@ -117,6 +106,16 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
           )}
         </Panel>
       </div>
+      <FilterBar
+        search={false}
+        filters={[
+          { key: "service", label: t("common.service"), options: [{ value: "all", label: t("rb.allServices") }, ...services.map((row) => ({ value: row.slug, label: row.name }))] },
+          { key: "environment", label: t("dep.environment"), options: [{ value: "all", label: t("dep.allEnvironments") }, ...ENVIRONMENTS.map((value) => ({ value, label: t(`env.${value}`) }))] },
+        ]}
+      />
+      <Panel as="section" className="overflow-x-auto">
+        {rows.length === 0 ? <EmptyState title={t("dep.none")} description={t("dep.noneHint")} /> : <DeploymentTable rows={rows} t={t} editable={editable} />}
+      </Panel>
       {editable ? (
         <Panel as="section" className="p-4">
           <details>

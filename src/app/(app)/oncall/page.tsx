@@ -13,7 +13,7 @@ import { loadSchedules, servicesOfSchedules } from "@/lib/ops/oncall-store";
 import { listMemberOptions } from "@/lib/ops/queries";
 import { hasPermission } from "@/lib/rbac";
 import { formatInZone, startOfLocalDay } from "@/lib/time";
-import { ACCENTS, cn } from "@/lib/utils";
+import { ACCENTS, cn, initials } from "@/lib/utils";
 
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getI18n();
@@ -54,7 +54,8 @@ export default async function OnCallPage() {
       {schedules.map(({ schedule, shifts, gaps, overrides }) => {
         const current = onDutyAt(shifts, now);
         const upcoming = shifts.filter((shift) => shift.start > now && shift.start < to);
-        const next = upcoming.find((shift) => shift.userId !== current?.userId);
+        // After a gap the same person coming back is the next one too.
+        const next = upcoming.find((shift) => shift.userId !== current?.userId || shift.start > current.end);
         const ahead = inView(gaps).filter((gap) => gap.end > now);
         const load = [...hoursPerPerson(shifts.flatMap((shift): Shift[] => (shift.end > now ? [{ ...shift, start: shift.start < now ? now : shift.start }] : [])))].sort((a, b) => b[1] - a[1]);
         const most = Math.max(1, ...load.map(([, hours]) => hours));
@@ -116,7 +117,7 @@ export default async function OnCallPage() {
               <div className="lane">
                 {inView(shifts).map((shift) => (
                   <span key={`${shift.start.getTime()}`} className={cn("shift", ACCENTS[person(shift.userId)?.accent ?? "cyan"])} style={place(shift.start, shift.end)} title={`${person(shift.userId)?.name ?? ""}: ${formatInZone(shift.start, zone)} – ${formatInZone(shift.end, zone)}`}>
-                    <span className="truncate">{person(shift.userId)?.name}</span>
+                    {shift.end.getTime() - shift.start.getTime() < DAY_MS ? initials(person(shift.userId)?.name) : <span className="truncate">{person(shift.userId)?.name}</span>}
                   </span>
                 ))}
                 {inView(gaps).map((gap) => (

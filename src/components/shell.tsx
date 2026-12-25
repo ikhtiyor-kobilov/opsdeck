@@ -96,7 +96,7 @@ function Sidebar({ compact, name, onNavigate }: { compact?: boolean; name: strin
       <Link href="/" onClick={onNavigate} className={cn("flex h-14 shrink-0 items-center border-b border-line", compact ? "justify-center" : "px-5")}>
         <Brand size={28} showWordmark={!compact} name={name} />
       </Link>
-      <nav aria-label={t("common.menu")} className="flex-1 space-y-4 overflow-y-auto py-3 pl-3 pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+      <nav aria-label={t("common.menu")} className="flex-1 space-y-3 overflow-y-auto py-2.5 pl-3 pr-1 [scrollbar-gutter:stable] [scrollbar-width:thin]">
         {sections.map((section) => (
           <div key={section.title}>
             {!section.title ? null : compact ? <div className="mx-2 mb-2 border-t border-line" /> : <p className="mb-1 px-2.5 text-[12px] font-medium text-faint">{section.title}</p>}
@@ -652,14 +652,14 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
             <PanelLeft size={18} />
           </button>
           <Crumb />
-          <button type="button" onClick={() => setPalette(true)} aria-label={t("common.search")} className="btn btn-ghost gap-2.5 px-2.5 text-muted sm:w-64 sm:min-w-32 sm:shrink">
+          <button type="button" onClick={() => setPalette(true)} aria-label={t("common.search")} className="btn btn-ghost gap-2.5 px-2.5 text-muted sm:ml-auto sm:w-64 sm:min-w-32 sm:shrink">
             <Search size={ICON} />
             <span className="hidden flex-1 text-left sm:inline">{t("common.search")}</span>
             <span className="hidden sm:inline">
               <Kbd>Ctrl K</Kbd>
             </span>
           </button>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2 max-sm:ml-auto sm:ml-3">
             <Clock />
             <CreateMenu />
             {open.has("alerts") ? <AlarmIndicator /> : null}

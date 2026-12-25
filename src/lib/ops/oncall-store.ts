@@ -40,7 +40,7 @@ export async function onCallNow(now = new Date(), only?: number) {
   const loaded = await loadSchedules(new Date(now.getTime() - LOOK_AROUND_MS), new Date(now.getTime() + LOOK_AROUND_MS), only);
   return loaded.map(({ schedule, shifts }) => {
     const current = onDutyAt(shifts, now);
-    return { schedule, current, next: shifts.find((shift) => shift.start >= (current?.end ?? now) && shift.userId !== current?.userId) ?? null };
+    return { schedule, current, next: shifts.find((shift) => shift.start >= (current?.end ?? now) && (shift.userId !== current?.userId || shift.start > current.end)) ?? null };
   });
 }
 

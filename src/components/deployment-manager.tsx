@@ -6,6 +6,7 @@ import { ActionButton, CheckField, DateTimeInput, Field, Sheet, SheetForm, useAc
 import { useNewForm } from "@/components/hooks";
 import { useI18n } from "@/components/i18n-provider";
 import { DEPLOYMENT_STATUSES, ENVIRONMENTS, type DeploymentStatus, type Environment } from "@/lib/ops/options";
+import { DEPLOYMENT_LOOK, cn } from "@/lib/utils";
 
 export type ServiceChoice = { slug: string; name: string };
 
@@ -81,7 +82,7 @@ export function DeploymentStatusSelect({ id, status, label }: { id: number; stat
   const { run, pending, error } = useAction();
   return (
     <span className="block">
-      <select aria-label={label} className="input min-h-8 w-auto py-1 text-[13px]" disabled={pending} value={status} onChange={(event) => void run(`/api/deployments/${id}`, { method: "PATCH", body: { status: event.target.value } }, { toast: t("common.saved") })}>
+      <select aria-label={label} className={cn("chip chip-select ring-1", DEPLOYMENT_LOOK[status])} disabled={pending} value={status} onChange={(event) => void run(`/api/deployments/${id}`, { method: "PATCH", body: { status: event.target.value } }, { toast: t("common.saved") })}>
         {DEPLOYMENT_STATUSES.map((value) => (
           <option key={value} value={value}>
             {t(`dep.status.${value}`)}

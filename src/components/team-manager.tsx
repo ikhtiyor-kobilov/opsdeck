@@ -47,7 +47,7 @@ export function NewMember({ roles, canMakeAdmin }: { roles: Role[]; canMakeAdmin
   const { run, pending, error } = useAction();
   const [open, setOpen] = useState(false);
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
-  const empty = { name: "", email: "", role: "operator" as RoleKey, team: "", accent: "cyan" };
+  const empty = { name: "", email: "", role: "operator" as RoleKey, team: "", accent: "" };
   const [form, setForm] = useState(empty);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
   const close = () => {
@@ -56,7 +56,7 @@ export function NewMember({ roles, canMakeAdmin }: { roles: Role[]; canMakeAdmin
   };
   const save = () => {
     const password = makePassword();
-    void run("/api/team", { method: "POST", body: { ...form, team: form.team || null, password } }, { then: () => { setCreated({ email: form.email, password }); setForm(empty); } });
+    void run("/api/team", { method: "POST", body: { ...form, team: form.team || null, accent: form.accent || undefined, password } }, { then: () => { setCreated({ email: form.email, password }); setForm(empty); } });
   };
   return (
     <>

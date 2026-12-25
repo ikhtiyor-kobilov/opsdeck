@@ -22,6 +22,8 @@ export function Postmortem({ incidentId, text, status, resolved, editable }: { i
   const { t } = useI18n();
   const { run, pending, error } = useAction();
   const [edits, setEdits] = useState<Partial<PostmortemText>>({});
+  // Seven empty fields only stand in the way while the incident is still going on.
+  const [started, setStarted] = useState(resolved || FIELDS.some(({ key }) => text[key]));
   const form = { ...text, ...edits };
   const published = status === "published";
   const writing = editable && !published;
@@ -38,7 +40,11 @@ export function Postmortem({ incidentId, text, status, resolved, editable }: { i
           </button>
         ) : null}
       </div>
-      {writing ? (
+      {writing && !started ? (
+        <button type="button" className="btn btn-ghost" onClick={() => setStarted(true)}>
+          {t("pm.write")}
+        </button>
+      ) : writing ? (
         <form
           className="space-y-4"
           onSubmit={(event) => {

@@ -5,17 +5,10 @@ import { Elapsed, Time } from "@/components/time";
 import type { Translator } from "@/lib/i18n";
 import type { DeploymentRow } from "@/lib/ops/deployments";
 import type { DeploymentStatus } from "@/lib/ops/options";
-import { cn } from "@/lib/utils";
-
-const LOOK: Record<DeploymentStatus, string> = {
-  in_progress: "bg-caution/15 text-info ring-caution/50",
-  succeeded: "bg-safe/15 text-ok ring-safe/50",
-  failed: "bg-fire text-white ring-transparent",
-  rolled_back: "bg-alarm/15 text-hot ring-alarm/50",
-};
+import { DEPLOYMENT_LOOK, cn } from "@/lib/utils";
 
 export function DeploymentStatusChip({ status, t }: { status: DeploymentStatus; t: Translator }) {
-  return <span className={cn("chip ring-1", LOOK[status])}>{t(`dep.status.${status}`)}</span>;
+  return <span className={cn("chip ring-1", DEPLOYMENT_LOOK[status])}>{t(`dep.status.${status}`)}</span>;
 }
 
 export function DeploymentTable({ rows, t, editable, withService = true }: { rows: DeploymentRow[]; t: Translator; editable: boolean; withService?: boolean }) {
@@ -36,7 +29,7 @@ export function DeploymentTable({ rows, t, editable, withService = true }: { row
           <tr key={row.id}>
             <td>
               {withService ? (
-                <SectionLink href={`/services/${row.serviceSlug}`} className="block font-medium hover:underline">
+                <SectionLink href={`/services/${row.serviceSlug}`} className="block w-fit py-0.5 font-medium hover:underline">
                   {row.serviceName}
                 </SectionLink>
               ) : null}

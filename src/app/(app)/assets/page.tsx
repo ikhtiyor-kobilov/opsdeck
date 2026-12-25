@@ -91,11 +91,11 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
           <table data-fold className="table md:min-w-[960px]">
             <thead>
               <tr>
-                <th>{t("common.name")}</th>
-                <th className="extra w-32">{t("as.kind")}</th>
-                <th className="extra w-32">{t("dep.environment")}</th>
-                <th className="extra">{t("as.os")}</th>
-                <th className="extra">{t("as.owner")}</th>
+                <th className="md:w-64">{t("common.name")}</th>
+                <th className="extra w-24">{t("as.kind")}</th>
+                <th className="extra w-28">{t("dep.environment")}</th>
+                <th className="extra w-36">{t("as.os")}</th>
+                <th className="extra w-44">{t("as.owner")}</th>
                 <th>{t("as.issue")}</th>
               </tr>
             </thead>
@@ -112,8 +112,8 @@ export default async function AssetsPage({ searchParams }: { searchParams: Promi
                   <td className="extra">{t(`env.${asset.environment}`)}</td>
                   <td className="extra">{asset.os ?? <span className="text-muted">–</span>}</td>
                   <td className="extra">
-                    {asset.serviceSlug ? <SectionLink href={`/services/${asset.serviceSlug}`} className="block hover:underline">{asset.serviceName}</SectionLink> : null}
-                    <span className="text-[13px] text-muted">{asset.ownerTeam}</span>
+                    {asset.serviceSlug ? <SectionLink href={`/services/${asset.serviceSlug}`} className="block w-fit py-0.5 hover:underline">{asset.serviceName}</SectionLink> : null}
+                    <span className="text-[13px] text-muted">{asset.ownerTeam ?? (asset.serviceSlug ? null : "–")}</span>
                   </td>
                   <td>
                     {asset.status !== "active" ? <span className="text-[13px] text-muted">{t(`as.status.${asset.status}`)}</span> : null}

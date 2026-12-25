@@ -8,7 +8,7 @@ import { certSeverity, daysLeft, formatPercent, nextStanding, parseHostPort, sta
 import { isBlockedAddress } from "./net-guard";
 import { coverageGaps, finalSchedule, hoursPerPerson, onDutyAt, type ScheduleLayer } from "./oncall";
 import { monitorSchema, scheduleSchema, sloSchema } from "./platform-validation";
-import { layers } from "./service-map";
+import { layers, planMap } from "./service-map";
 import { BURN_RULES, allowedDowntime, burnDown, burnRate, burnThreshold, sloStatus, type Count } from "./slo";
 
 const NOW = new Date("2026-12-25T12:00:00Z");
@@ -225,6 +225,18 @@ describe("service health", () => {
     expect(layers(edges.slice(0, 3))).toEqual([[1, 4], [2], [3]]);
     expect(layers(edges).flat().sort()).toEqual([1, 2, 3, 4]);
     expect(layers([])).toEqual([]);
+  });
+  it("keeps a free slot wherever a dependency passes a row", () => {
+    // 1 needs 2 and 3, 2 needs 3: the line from 1 to 3 passes the row of 2.
+    const plan = planMap([{ serviceId: 1, dependsOnId: 2 }, { serviceId: 2, dependsOnId: 3 }, { serviceId: 1, dependsOnId: 3 }]);
+    expect(plan.rows.map((row) => row.length)).toEqual([1, 2, 1]);
+    expect(plan.routes[2]!.via).toEqual(["s1", "e1-3-1", "s3"]);
+    expect(planMap(edges).rows.flat().filter((slot) => slot.service).length).toBe(4);
+  });
+  it("sorts a row so that lines do not cross without need", () => {
+    const plan = planMap([{ serviceId: 1, dependsOnId: 4 }, { serviceId: 2, dependsOnId: 3 }]);
+    const order = plan.rows.map((row) => row.map((slot) => slot.service));
+    expect(order[0]!.indexOf(1) < order[0]!.indexOf(2)).toBe(order[1]!.indexOf(4) < order[1]!.indexOf(3));
   });
   it("scores only what is on record", () => {
     const card = scorecard({ owner: true, onCall: true, runbook: true, monitor: false, slo: false, dashboard: false, logs: false, repo: false, backup: false });
