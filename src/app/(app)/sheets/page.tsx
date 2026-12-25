@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Lock, Table2 } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
+import { Pager } from "@/components/pager";
 import { ImportSheet, NewSheet } from "@/components/sheet-list";
 import { Time } from "@/components/time";
 import { EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { listSheets } from "@/lib/knowledge/queries";
+import { pageOf } from "@/lib/paging";
 import { hasPermission } from "@/lib/rbac";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,9 +17,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.sheets") };
 }
 
-export default async function SheetsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function SheetsPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("sheets")]);
-  const sheets = await listSheets(user.id, params);
+  const list = await listSheets(user.id, params, { page: pageOf(params.page) });
+  const sheets = list.rows;
   const canCreate = hasPermission(user.role, "sheet:write");
   return (
     <div className="space-y-4">
@@ -50,6 +53,7 @@ export default async function SheetsPage({ searchParams }: { searchParams: Promi
           ))}
         </ul>
       )}
+      <Pager path="/sheets" params={params} list={list} t={t} />
     </div>
   );
 }

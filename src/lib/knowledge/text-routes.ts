@@ -9,6 +9,7 @@ import type { DocumentKind } from "@/lib/knowledge/options";
 import { getText, listNotes, listPapers } from "@/lib/knowledge/queries";
 import { baseVersion, noteSchema, paperSchema } from "@/lib/knowledge/validation";
 import { noteTitle } from "@/lib/markdown";
+import { apiSlice, pageFacts } from "@/lib/paging";
 
 /**
  * Notes and documents share a table and these handlers; what differs is the
@@ -30,7 +31,8 @@ export function collectionRoutes(section: Section) {
   const GET = withAuth(async ({ user, request }) => {
     const params = new URL(request.url).searchParams;
     const filter = { q: params.get("q") ?? undefined, tag: params.get("tag") ?? undefined, mine: params.get("mine") === "1" };
-    return json({ [section]: section === "notes" ? await listNotes(user.id, filter) : await listPapers(user.id, { ...filter, kind: params.get("kind") ?? undefined, folder: params.get("folder") ?? undefined }) });
+    const list = section === "notes" ? await listNotes(user.id, filter, apiSlice(params)) : await listPapers(user.id, { ...filter, kind: params.get("kind") ?? undefined, folder: params.get("folder") ?? undefined }, apiSlice(params));
+    return json({ [section]: list.rows, ...pageFacts(list) });
   });
   const POST = withPermission(permission, async ({ user, request }) => {
     const input = (await readBody(request, schema, TEXT_BODY_LIMIT)) as Input;

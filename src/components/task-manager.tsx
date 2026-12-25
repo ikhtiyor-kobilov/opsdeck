@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { ActionButton, DateTimeInput, ErrorNote, Field, IdSelect, Sheet, SheetForm, useAction } from "@/components/form";
 import { useNewForm } from "@/components/hooks";
@@ -12,6 +13,7 @@ import { changedFields } from "@/lib/client";
 import { calloutLabels, renderMarkdown } from "@/lib/markdown";
 import { TASK_KINDS, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/ops/options";
 import type { TaskRow } from "@/lib/ops/queries";
+import { pageOf } from "@/lib/paging";
 import { cn } from "@/lib/utils";
 
 type Member = { id: number; name: string };
@@ -130,9 +132,16 @@ export function NewTask({ members }: { members: Member[] }) {
   );
 }
 
-export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks: TaskRow[]; linked: TaskRow | null; openId: number | null; members: Member[]; canManage: boolean }) {
+export function TaskBoard({ tasks, totals, linked, openId, members, canManage }: { tasks: TaskRow[]; totals: Record<TaskRow["status"], number>; linked: TaskRow | null; openId: number | null; members: Member[]; canManage: boolean }) {
   const { t } = useI18n();
   const { run, error } = useAction();
+  const router = useRouter();
+  const [loading, startLoading] = useTransition();
+  const showMore = (status: TaskRow["status"]) => {
+    const params = new URLSearchParams(window.location.search);
+    params.set(status, String(pageOf(params.get(status)) + 1));
+    startLoading(() => router.replace(`/tasks?${params}`, { scroll: false }));
+  };
   const [selected, setSelected] = useState<number | null>(openId);
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -158,6 +167,8 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
       <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
         {TASK_STATUSES.map((status) => {
           const cards = tasks.filter((task) => statusOf(task) === status);
+          const loaded = tasks.filter((task) => task.status === status).length;
+          const hidden = Math.max(0, totals[status] - loaded);
           return (
             <section
               key={status}
@@ -173,7 +184,7 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
               className={cn("rounded-panel border border-line bg-canvas-2/60 p-2", over === status && "border-accent bg-accent/10")}
             >
               <h2 className="flex items-baseline justify-between px-2 pb-2 pt-1 text-[14px]">
-                {t(`tk.status.${status}`)} <span className="figure text-[14px] text-muted">{cards.length}</span>
+                {t(`tk.status.${status}`)} <span className="figure text-[14px] text-muted">{cards.length + hidden}</span>
               </h2>
               <ul className="min-h-16 space-y-2">
                 {cards.map((task) => {
@@ -197,6 +208,11 @@ export function TaskBoard({ tasks, linked, openId, members, canManage }: { tasks
                   );
                 })}
               </ul>
+              {hidden > 0 ? (
+                <button type="button" className="btn btn-ghost btn-sm mt-2 w-full" disabled={loading} onClick={() => showMore(status)}>
+                  {t("common.showMore", { count: hidden })}
+                </button>
+              ) : null}
             </section>
           );
         })}

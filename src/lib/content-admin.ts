@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { documents, files, reminders, runbooks, sheets, tasks, users } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth";
 import type { Visibility } from "@/lib/knowledge/options";
+import { paged, type Paged, type Slice } from "@/lib/paging";
 import type { SectionKey } from "@/lib/sections";
 
 /**
@@ -14,7 +15,6 @@ import type { SectionKey } from "@/lib/sections";
  */
 export const CONTENT_KINDS = ["tasks", "notes", "documents", "sheets", "files", "runbooks", "reminders"] as const satisfies readonly SectionKey[];
 export type ContentKind = (typeof CONTENT_KINDS)[number];
-export const PAGE_SIZE = 50;
 export const MAX_BULK = 200;
 
 type Source = {
@@ -55,23 +55,22 @@ function hiddenFrom(source: Source, userId: number): SQL<boolean> {
 
 export type ContentRow = { id: number; title: string | null; detail: string | null; owner: string | null; changed: Date; visibility: Visibility | null; href: string | null };
 
-export async function listContent(kind: ContentKind, userId: number, { q, page = 1 }: { q?: string; page?: number } = {}): Promise<{ rows: ContentRow[]; total: number }> {
+export async function listContent(kind: ContentKind, userId: number, q: string | undefined, slice: Slice): Promise<Paged<ContentRow>> {
   const source = SOURCES[kind];
   const hidden = hiddenFrom(source, userId);
   // A search over hidden titles would reveal them one guess at a time.
   const where = and(source.where, q?.trim() ? and(not(hidden), ilike(source.title, `%${q.trim().replace(/[\\%_]/g, "\\$&")}%`)) : undefined);
   const open = (value: AnyPgColumn | SQL) => sql<string | null>`case when ${hidden} then null else ${value} end`;
-  const [rows, [totals]] = await Promise.all([
+  const list = await paged(slice, db.select({ total: count() }).from(source.table).where(where), (limit, offset) =>
     db
       .select({ id: source.id, title: open(source.title), detail: open(source.detail), owner: sql<string | null>`${source.owner}`, changed: source.changed, visibility: source.personal?.visibility ?? none, href: open(source.href) })
       .from(source.table)
       .where(where)
       .orderBy(desc(source.changed), desc(source.id))
-      .limit(PAGE_SIZE)
-      .offset((Math.max(1, page) - 1) * PAGE_SIZE),
-    db.select({ total: count() }).from(source.table).where(where),
-  ]);
-  return { rows: rows as ContentRow[], total: totals?.total ?? 0 };
+      .limit(limit)
+      .offset(offset),
+  );
+  return list as Paged<ContentRow>;
 }
 
 export async function countContent(): Promise<Record<ContentKind, number>> {

@@ -1,6 +1,7 @@
-import { and, desc, eq, ilike, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { TRACKS } from "@/lib/ops/options";
+import { paged, type Slice } from "@/lib/paging";
 import { like, oneOf } from "@/lib/sql";
 import { activityLog, reminders, runbookRevisions, runbookStatusEnum, runbooks, runs, users } from "@/db/schema";
 
@@ -9,7 +10,9 @@ export async function listRunbooks(params: {
   status?: string;
   tag?: string;
   track?: string;
-}) {
+  /** One category after another, so that a category is not spread over every page. */
+  byCategory?: boolean;
+}, slice: Slice = {}) {
   const filters = [];
   const track = oneOf(params.track, TRACKS);
   if (track) filters.push(eq(runbooks.track, track));
@@ -23,7 +26,8 @@ export async function listRunbooks(params: {
     filters.push(sql`${params.tag} = any(${runbooks.tags})`);
   }
 
-  return db
+  const where = filters.length ? and(...filters) : undefined;
+  return paged(slice, db.select({ total: count() }).from(runbooks).where(where), (limit, offset) => db
     .select({
       id: runbooks.id,
       slug: runbooks.slug,
@@ -42,9 +46,10 @@ export async function listRunbooks(params: {
     })
     .from(runbooks)
     .leftJoin(users, eq(users.id, runbooks.authorId))
-    .where(filters.length ? and(...filters) : undefined)
-    .orderBy(desc(runbooks.updatedAt))
-    .limit(100);
+    .where(where)
+    .orderBy(...(params.byCategory ? [asc(runbooks.category)] : []), desc(runbooks.updatedAt), desc(runbooks.id))
+    .limit(limit)
+    .offset(offset));
 }
 
 export async function getRunbook(slug: string) {
@@ -108,9 +113,11 @@ export async function listActivity(params: { q?: string; actor?: string; entity?
   return { rows: rows.slice(0, ACTIVITY_PAGE), next: rows.length > ACTIVITY_PAGE ? rows[ACTIVITY_PAGE - 1]!.entry.id : null };
 }
 
-export async function listReminders(userId: number) {
+export async function listReminders(userId: number, openSlice: Slice = {}, doneSlice: Slice = {}) {
+  const isOpen = and(eq(reminders.userId, userId), isNull(reminders.doneAt));
+  const isDone = and(eq(reminders.userId, userId), isNotNull(reminders.doneAt));
   const [open, done] = await Promise.all([
-    db
+    paged(openSlice, db.select({ total: count() }).from(reminders).where(isOpen), (limit, offset) => db
       .select({
         id: reminders.id,
         title: reminders.title,
@@ -123,10 +130,11 @@ export async function listReminders(userId: number) {
       })
       .from(reminders)
       .innerJoin(users, eq(users.id, reminders.userId))
-      .where(and(eq(reminders.userId, userId), isNull(reminders.doneAt)))
-      .orderBy(reminders.dueAt)
-      .limit(60),
-    db
+      .where(isOpen)
+      .orderBy(reminders.dueAt, reminders.id)
+      .limit(limit)
+      .offset(offset)),
+    paged(doneSlice, db.select({ total: count() }).from(reminders).where(isDone), (limit, offset) => db
       .select({
         id: reminders.id,
         title: reminders.title,
@@ -134,9 +142,10 @@ export async function listReminders(userId: number) {
         doneAt: reminders.doneAt,
       })
       .from(reminders)
-      .where(and(eq(reminders.userId, userId), isNotNull(reminders.doneAt)))
-      .orderBy(desc(reminders.dueAt))
-      .limit(12),
+      .where(isDone)
+      .orderBy(desc(reminders.dueAt), desc(reminders.id))
+      .limit(limit)
+      .offset(offset)),
   ]);
   return { open, done };
 }

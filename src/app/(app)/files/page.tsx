@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import { FileText } from "lucide-react";
 import { FileActions, FileDrop } from "@/components/file-manager";
 import { FilterBar } from "@/components/filter-bar";
+import { Pager } from "@/components/pager";
 import { Time } from "@/components/time";
 import { EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { listFiles } from "@/lib/knowledge/queries";
+import { pageOf } from "@/lib/paging";
 import { hasPermission } from "@/lib/rbac";
 import { formatBytes } from "@/lib/utils";
 
@@ -15,9 +17,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.files") };
 }
 
-export default async function FilesPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string }> }) {
+export default async function FilesPage({ searchParams }: { searchParams: Promise<{ q?: string; type?: string; page?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("files")]);
-  const files = await listFiles(params);
+  const list = await listFiles(params, { page: pageOf(params.page) });
+  const files = list.rows;
   const filtered = Boolean(params.q || params.type);
   return (
     <div className="space-y-4">
@@ -59,6 +62,7 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
           })}
         </ul>
       )}
+      <Pager path="/files" params={params} list={list} t={t} />
     </div>
   );
 }

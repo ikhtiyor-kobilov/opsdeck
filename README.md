@@ -115,8 +115,8 @@ curl -H "authorization: Bearer odk_…" https://ops.example.com/api/tasks
 
 Every section is backed by a JSON endpoint of the same name under `/api`: `tasks`, `notes`,
 `reminders`, `runbooks`, `documents`, `sheets`, `files` and `search`. `GET` lists, `POST` creates, `PATCH` and
-`DELETE` work on `/api/<name>/<id>`. Rows of a
-table are under `/api/sheets/<id>/rows`. Errors are `{ "error": "…" }` with a matching status code.
+`DELETE` work on `/api/<name>/<id>`. A list comes 300 records at a time together with `total` and `pages`;
+`?page=2` gives the next part. Rows of a table are under `/api/sheets/<id>/rows`. Errors are `{ "error": "…" }` with a matching status code.
 Also:
 
 | Endpoint | Purpose |

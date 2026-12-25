@@ -1,22 +1,31 @@
-import { and, asc, desc, eq, gte, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { apiTokens, documents, notifications, reminders, runbooks, runs, sheets, tasks, users } from "@/db/schema";
 import { visibleTo } from "@/lib/knowledge/access";
+import { TASK_STATUSES } from "@/lib/ops/options";
+import { PAGE_SIZE, paged, type Slice } from "@/lib/paging";
 import type { SectionKey } from "@/lib/sections";
 import { like } from "@/lib/sql";
 
 /* ---------------------------------------------------------------- tasks */
 
-export async function listTasks(filter: { q?: string; kind?: string; assignee?: string; id?: number; doneSince?: Date } = {}) {
+type TaskFilter = { q?: string; kind?: string; assignee?: string; id?: number; status?: TaskStatus };
+type TaskStatus = (typeof TASK_STATUSES)[number];
+
+function taskFilters(filter: TaskFilter): SQL | undefined {
   const filters: SQL[] = [];
   if (filter.q?.trim()) filters.push(or(ilike(tasks.title, like(filter.q)), ilike(tasks.ref, like(filter.q)), ilike(tasks.externalRef, like(filter.q)))!);
   if (filter.kind && filter.kind !== "all") filters.push(eq(tasks.kind, filter.kind));
   if (filter.assignee === "none") filters.push(isNull(tasks.assigneeId));
   else if (filter.assignee && Number.isInteger(Number(filter.assignee))) filters.push(eq(tasks.assigneeId, Number(filter.assignee)));
   if (filter.id) filters.push(eq(tasks.id, filter.id));
-  // The board shows recently finished work, not everything ever done.
-  if (filter.doneSince) filters.push(or(ne(tasks.status, "done"), gte(tasks.completedAt, filter.doneSince))!);
-  return db
+  if (filter.status) filters.push(eq(tasks.status, filter.status));
+  return and(...filters);
+}
+
+export async function listTasks(filter: TaskFilter = {}, slice: Slice = {}) {
+  const where = taskFilters(filter);
+  return paged(slice, db.select({ total: count() }).from(tasks).where(where), (limit, offset) => db
     .select({
       id: tasks.id,
       ref: tasks.ref,
@@ -37,11 +46,19 @@ export async function listTasks(filter: { q?: string; kind?: string; assignee?: 
     })
     .from(tasks)
     .leftJoin(users, eq(users.id, tasks.assigneeId))
-    .where(filters.length ? and(...filters) : undefined)
-    .orderBy(tasks.priority, sql`${tasks.dueAt} asc nulls last`, desc(tasks.id))
-    .limit(300);
+    .where(where)
+    // Finished work is looked up by when it was finished, the rest by what comes next.
+    .orderBy(...(filter.status === "done" ? [sql`${tasks.completedAt} desc nulls last`] : [tasks.priority, sql`${tasks.dueAt} asc nulls last`]), desc(tasks.id))
+    .limit(limit)
+    .offset(offset));
 }
-export type TaskRow = Awaited<ReturnType<typeof listTasks>>[number];
+export type TaskRow = Awaited<ReturnType<typeof listTasks>>["rows"][number];
+
+/** The board: the first cards of every column, and how many there are in all. `steps` is how often "show more" was pressed. */
+export async function listBoard(filter: TaskFilter, steps: Partial<Record<TaskStatus, number>>) {
+  const columns = await Promise.all(TASK_STATUSES.map((status) => listTasks({ ...filter, status }, { size: PAGE_SIZE * (steps[status] ?? 1) })));
+  return { tasks: columns.flatMap((column) => column.rows), totals: Object.fromEntries(TASK_STATUSES.map((status, index) => [status, columns[index]!.total])) as Record<TaskStatus, number> };
+}
 
 /* -------------------------------------------------------------- options */
 

@@ -57,7 +57,7 @@ export function NewReminder({ telegramReady }: { telegramReady: boolean }) {
   );
 }
 
-type Reminder = Awaited<ReturnType<typeof listReminders>>["open"][number];
+type Reminder = Awaited<ReturnType<typeof listReminders>>["open"]["rows"][number];
 
 export function ReminderRow({ reminder, ringing, canManage }: { reminder: Reminder; ringing: boolean; canManage: boolean }) {
   const { t } = useI18n();

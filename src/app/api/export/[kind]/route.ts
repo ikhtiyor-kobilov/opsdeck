@@ -5,11 +5,11 @@ import { apiError, withAuth } from "@/lib/api";
 import { toCsv } from "@/lib/csv";
 import { listRunbooks } from "@/lib/queries";
 import { listTasks } from "@/lib/ops/queries";
+import { EXPORT_SIZE } from "@/lib/paging";
 import { hasPermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
-const LIMIT = 10_000;
 type Export = { columns: string[]; rows: () => Promise<Record<string, unknown>[]> };
 
 /** `GET /api/export/tasks?q=…` takes the same filters as the matching page. */
@@ -18,15 +18,15 @@ export const GET = withAuth(async ({ user, request, params }) => {
   const exports: Record<string, Export> = {
     runbooks: {
       columns: ["slug", "title", "track", "category", "tags", "status", "version", "estimatedMinutes", "authorName", "runCount", "lastRunAt", "updatedAt"],
-      rows: () => listRunbooks({ q: query.q, track: query.track, status: query.status, tag: query.tag }),
+      rows: async () => (await listRunbooks({ q: query.q, track: query.track, status: query.status, tag: query.tag }, { size: EXPORT_SIZE })).rows,
     },
     tasks: {
       columns: ["ref", "title", "kind", "status", "priority", "assigneeName", "dueAt", "completedAt", "externalRef", "createdByName", "createdAt"],
-      rows: () => listTasks({ q: query.q, kind: query.kind, assignee: query.assignee }),
+      rows: async () => (await listTasks({ q: query.q, kind: query.kind, assignee: query.assignee }, { size: EXPORT_SIZE })).rows,
     },
     activity: {
       columns: ["createdAt", "actorName", "verb", "entity", "entityId", "summary"],
-      rows: () => db.select().from(activityLog).orderBy(desc(activityLog.id)).limit(LIMIT),
+      rows: () => db.select().from(activityLog).orderBy(desc(activityLog.id)).limit(EXPORT_SIZE),
     },
   };
   const kind = String(params.kind);

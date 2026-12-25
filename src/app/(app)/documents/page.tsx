@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Lock, Pin, Plus } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
+import { Pager } from "@/components/pager";
 import { Time } from "@/components/time";
 import { Chip, EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { PAPER_KINDS } from "@/lib/knowledge/options";
 import { listFolders, listPapers } from "@/lib/knowledge/queries";
+import { pageOf } from "@/lib/paging";
 import { hasPermission } from "@/lib/rbac";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -15,9 +17,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.documents") };
 }
 
-export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; folder?: string }> }) {
+export default async function DocumentsPage({ searchParams }: { searchParams: Promise<{ q?: string; kind?: string; folder?: string; page?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("documents")]);
-  const [papers, folders] = await Promise.all([listPapers(user.id, params), listFolders(user.id)]);
+  const [list, folders] = await Promise.all([listPapers(user.id, params, { page: pageOf(params.page) }), listFolders(user.id)]);
+  const papers = list.rows;
   const canCreate = hasPermission(user.role, "document:write");
   const filtered = Boolean(params.q || params.kind || params.folder);
   const create = (
@@ -26,7 +29,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
     </Link>
   );
   const tab = (kind: string) => {
-    const query = new URLSearchParams(Object.entries({ ...params, kind }).filter(([, value]) => value) as [string, string][]);
+    const query = new URLSearchParams(Object.entries({ ...params, kind, page: undefined }).filter(([, value]) => value) as [string, string][]);
     return query.size ? `/documents?${query}` : "/documents";
   };
 
@@ -69,6 +72,7 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
           </ul>
         )}
       </Panel>
+      <Pager path="/documents" params={params} list={list} t={t} />
     </div>
   );
 }

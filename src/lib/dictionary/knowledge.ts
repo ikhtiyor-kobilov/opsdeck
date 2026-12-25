@@ -204,7 +204,6 @@ export const knowledge = {
   "adm.deleteAsk": ["Butunlay o'chsinmi? ({{count}})", "Delete for good? ({{count}})", "Удалить навсегда? ({{count}})"],
   "adm.empty": ["Bu yerda yozuv yo'q", "No records here", "Здесь нет записей"],
   "adm.emptyHint": ["Kimdir yaratishi bilan shu yerda ko'rinadi.", "They show up here as soon as somebody makes one.", "Они появятся, как только кто-то их создаст."],
-  "adm.newer": ["Yangiroqlari", "Newer", "Новее"],
 
   "gen.description": ["Hamma foydalanuvchiga birdek ta'sir qiladigan sozlamalar.", "Settings that apply to every user.", "Настройки, общие для всех пользователей."],
   "gen.look": ["Ko'rinish", "Look", "Внешний вид"],
