@@ -5,7 +5,7 @@ import type { Effects } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
 /** Where the lower edge of the light stands and how strong it is: the sign-in page shows it, the overview only hints at it. */
-const PLACES = { login: { edge: 0.62, light: 1 }, hero: { edge: 0.72, light: 0.55 } };
+const PLACES = { login: { edge: 0.7, light: 1, stars: true, widest: 1.7 }, hero: { edge: 0.9, light: 0.6, stars: false, widest: 3.4 } };
 
 /**
  * The light on the sign-in page and above the overview. Pure decoration: the page
