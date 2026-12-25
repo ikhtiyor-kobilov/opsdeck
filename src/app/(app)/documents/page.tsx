@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Lock, Pin, Plus } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
 import { Time } from "@/components/time";
-import { SectionTabs } from "@/components/section-tabs";
 import { Chip, EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -34,7 +33,6 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-4">
       <PageHeader title={t("nav.documents")} description={t("doc.description")} actions={canCreate ? create : null} />
-      <SectionTabs section="documents" />
       <nav className="tabs" aria-label={t("doc.kind")}>
         {["", ...PAPER_KINDS].map((kind) => (
           <Link key={kind} href={tab(kind)} className="tab" aria-current={(params.kind ?? "") === kind ? "page" : undefined}>

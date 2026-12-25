@@ -33,7 +33,10 @@ Postgres, no telemetry. The interface is in Uzbek, English and Russian.
 | --- | --- |
 | **Tasks** | A board with priorities, deadlines and an assignee. Personal **reminders** are a tab of it |
 | **Runbooks** | Markdown with versions and templates. Every `- [ ] step` becomes a checklist that records who did what and when |
-| **Documents** | Guides in folders, with versions and a print view. **Notes**, **tables** filled in like Excel and **files** are tabs of it |
+| **Documents** | Guides in folders, with versions and a print view |
+| **Notes** | Quick notes with pictures, private or shared with the team |
+| **Tables** | Filled in like Excel, with import from and export to `.xlsx` |
+| **Files** | Shared pictures and files, up to 10 MB each |
 
 **Any section can be switched off**, for everybody or for single roles, under *Control panel,
 Sections*. Nothing is deleted: switch it on again and everything is where it was.

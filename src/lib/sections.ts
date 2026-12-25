@@ -16,9 +16,6 @@ export const SECTION_GROUPS = {
  */
 export const SECTION_PARENTS = {
   reminders: "tasks",
-  notes: "documents",
-  sheets: "documents",
-  files: "documents",
 } as const;
 
 export type SectionGroup = keyof typeof SECTION_GROUPS;

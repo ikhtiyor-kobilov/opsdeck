@@ -88,6 +88,7 @@ reports and the public status page are gone.
   notifications about them move along. Once you are sure: `DROP SCHEMA retired_ops CASCADE;`
 - The archive can hold addresses, tokens and incident files. Treat it like the rest of the database.
 - The database user needs `CREATE` on the database, as for 2.0.
+- Notes, tables and files have their own lines in the menu again. Their addresses stay the same.
 - A runbook that belonged to a service gets the service's short name as a tag.
 - Webhooks send `runbook.published` only. One that listened to nothing else is kept and switched off; its old
   events are in `retired_ops.webhook_events`.

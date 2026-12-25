@@ -4,7 +4,6 @@ import { Lock, Table2 } from "lucide-react";
 import { FilterBar } from "@/components/filter-bar";
 import { ImportSheet, NewSheet } from "@/components/sheet-list";
 import { Time } from "@/components/time";
-import { SectionTabs } from "@/components/section-tabs";
 import { EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -23,7 +22,6 @@ export default async function SheetsPage({ searchParams }: { searchParams: Promi
   return (
     <div className="space-y-4">
       <PageHeader title={t("nav.sheets")} description={t("sh.description")} actions={canCreate ? <NewSheet /> : null} />
-      <SectionTabs section="sheets" />
       {canCreate ? <ImportSheet /> : null}
       <FilterBar placeholder={t("sh.searchTables")} />
       {sheets.length === 0 ? (

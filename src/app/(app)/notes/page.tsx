@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { FilterBar } from "@/components/filter-bar";
 import { NoteCard, NoteComposer } from "@/components/note-manager";
-import { SectionTabs } from "@/components/section-tabs";
 import { EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -22,7 +21,6 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   return (
     <div className="space-y-4">
       <PageHeader title={t("nav.notes")} description={t("note.description")} />
-      <SectionTabs section="notes" />
       {hasPermission(user.role, "note:write") ? <NoteComposer /> : null}
       <FilterBar
         placeholder={t("note.search")}

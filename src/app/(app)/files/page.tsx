@@ -3,7 +3,6 @@ import { FileText } from "lucide-react";
 import { FileActions, FileDrop } from "@/components/file-manager";
 import { FilterBar } from "@/components/filter-bar";
 import { Time } from "@/components/time";
-import { SectionTabs } from "@/components/section-tabs";
 import { EmptyState, PageHeader, Panel } from "@/components/ui";
 import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
@@ -23,7 +22,6 @@ export default async function FilesPage({ searchParams }: { searchParams: Promis
   return (
     <div className="space-y-4">
       <PageHeader title={t("nav.files")} description={t("fl.description")} />
-      <SectionTabs section="files" />
       {hasPermission(user.role, "document:write") ? <FileDrop /> : null}
       <FilterBar
         placeholder={t("fl.search")}

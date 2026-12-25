@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PREFERENCES, readPreferences } from "@/lib/preferences";
-import { DEFAULT_SECTIONS, SECTION_KEYS, openSections, readSections, sectionOfApi } from "@/lib/sections";
+import { DEFAULT_SECTIONS, SECTION_KEYS, menuSections, openSections, readSections, sectionOfApi } from "@/lib/sections";
 
 describe("sections", () => {
   it("opens everything until an administrator says otherwise", () => {
@@ -16,6 +16,12 @@ describe("sections", () => {
     expect(openSections(access, "operator")).not.toContain("sheets");
     expect(openSections(access, "admin")).toContain("sheets");
     expect(openSections(access, "admin")).not.toContain("files");
+  });
+
+  it("gives every section a line in the menu, and reminders one only without tasks", () => {
+    const menu = (...closed: string[]) => menuSections(SECTION_KEYS, new Set(SECTION_KEYS.filter((key) => !closed.includes(key))));
+    expect(menu()).toEqual(["tasks", "runbooks", "documents", "notes", "sheets", "files"]);
+    expect(menu("tasks", "documents")).toEqual(["reminders", "runbooks", "notes", "sheets", "files"]);
   });
 
   it("knows which section an API path belongs to", () => {
