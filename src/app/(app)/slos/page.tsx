@@ -66,7 +66,7 @@ export default async function SlosPage() {
                   return (
                     <tr key={slo.id}>
                       <td>
-                        <Link href={`/slos/${slo.id}`} className="block w-fit pt-0.5 font-medium hover:underline">
+                        <Link href={`/slos/${slo.id}`} className="block w-fit pt-1 font-medium hover:underline">
                           {slo.name}
                         </Link>
                         <SectionLink href={`/services/${slo.serviceSlug}`} className="inline-block py-1 text-[13px] text-muted hover:underline">

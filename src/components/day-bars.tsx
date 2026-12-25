@@ -10,7 +10,7 @@ export function DayBars({ title, dayLabel, data }: { title: string; dayLabel: st
   const shown = active === null ? null : data[active]!;
   const middle = Math.floor((data.length - 1) / 2);
   return (
-    <figure className="px-4 py-3">
+    <figure className="flex h-full flex-col px-4 py-3">
       <figcaption className="flex items-baseline justify-between gap-4">
         <h2 className="text-[16px]">{title}</h2>
         <p className="text-[13px] text-muted">
@@ -18,9 +18,9 @@ export function DayBars({ title, dayLabel, data }: { title: string; dayLabel: st
           <span className="figure text-[20px] text-ink">{shown ? shown.value : total}</span>
         </p>
       </figcaption>
-      <div className="relative mt-3" aria-hidden onPointerLeave={() => setActive(null)}>
+      <div className="relative mt-3 flex min-h-32 flex-1 flex-col" aria-hidden onPointerLeave={() => setActive(null)}>
         <span className="figure absolute right-0 top-0 -translate-y-full text-[12px] text-muted">{peak}</span>
-        <div className="flex h-32 items-stretch border-b border-line-strong border-t border-t-line">
+        <div className="flex flex-1 items-stretch border-b border-line-strong border-t border-t-line">
           {data.map((day, index) => (
             <div key={index} className="flex flex-1 items-end px-px" onPointerEnter={() => setActive(index)}>
               <div className="w-full max-w-6 rounded-t-tag bg-accent transition-opacity" style={{ height: `${(day.value / peak) * 100}%`, opacity: active === null || active === index ? 1 : 0.45 }} />

@@ -12,23 +12,23 @@ and documentation next to them. Self-hosted, one container plus Postgres, no tel
 
 | | |
 | --- | --- |
-| ![Overview](docs/screenshots/overview.png) | ![The same in the light theme](docs/screenshots/overview-light.png) |
+| ![Overview](docs/screenshots/overview.webp) | ![The same in the light theme](docs/screenshots/overview-light.webp) |
 | **Overview.** What needs somebody now, worst first | **Light theme.** Or follow the system |
-| ![Services with state and readiness](docs/screenshots/services.png) | ![Dependency map](docs/screenshots/map.png) |
+| ![Services with state and readiness](docs/screenshots/services.webp) | ![Dependency map](docs/screenshots/map.webp) |
 | **Services.** State worked out, not typed in | **Dependency map.** Who breaks when this breaks |
-| ![On-call schedules](docs/screenshots/oncall.png) | ![An SLO with its error budget](docs/screenshots/slo.png) |
+| ![On-call schedules](docs/screenshots/oncall.webp) | ![An SLO with its error budget](docs/screenshots/slo.webp) |
 | **On-call.** Rotations, overrides, uncovered hours | **SLO.** Error budget and burn rate |
-| ![Deployments and DORA figures](docs/screenshots/deployments.png) | ![Backup jobs](docs/screenshots/backups.png) |
+| ![Deployments and DORA figures](docs/screenshots/deployments.webp) | ![Backup jobs](docs/screenshots/backups.webp) |
 | **Deployments.** What runs where, DORA figures | **Backups.** RPO, 3-2-1, restore tests |
-| ![A runbook being carried out](docs/screenshots/runbook.png) | ![Switching sections on and off](docs/screenshots/sections.png) |
+| ![A runbook being carried out](docs/screenshots/runbook.webp) | ![Switching sections on and off](docs/screenshots/sections.webp) |
 | **Runbooks.** Steps become a checklist with a record | **Control panel.** Sections on and off, per role |
 
 <details>
 <summary>An incident, and the phone view</summary>
 
-![An open incident with its timeline](docs/screenshots/incident.png)
+![An open incident with its timeline](docs/screenshots/incident.webp)
 
-<img src="docs/screenshots/phone.png" alt="Tasks on a phone" width="320">
+<img src="docs/screenshots/phone.webp" alt="Overview on a phone" width="320">
 
 </details>
 

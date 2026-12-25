@@ -64,7 +64,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
         <DoraPanel {...dora} t={t} />
         <p className="text-[13px] text-muted">{t("dora.note", { count: DAYS })}</p>
       </section>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Panel as="section">
           <DayBars title={t("dep.perDay")} dayLabel={t("mon.time")} data={perDay.map((row) => ({ label: row.day.slice(5).split("-").reverse().join("."), value: row.value }))} />
         </Panel>

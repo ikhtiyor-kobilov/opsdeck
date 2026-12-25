@@ -93,8 +93,8 @@ export const core = {
   "login.useApp": ["Ilovadagi kodni kiritish", "Use the app code", "Ввести код из приложения"],
   "login.useRecovery": ["Telefon yonimda emas", "I do not have my phone", "Телефона нет под рукой"],
   "login.back": ["Boshqa hisob", "Another account", "Другой аккаунт"],
-  "login.hero": ["Runbooklar, hujjatlar va vazifalar bitta joyda", "Runbooks, documentation and tasks in one place", "Ранбуки, документация и задачи в одном месте"],
-  "login.heroHint": ["DevOps, SRE va tizim administratorlari uchun ish muhiti.", "A workspace for DevOps, SRE and system administrators.", "Рабочая среда для DevOps, SRE и системных администраторов."],
+  "login.hero": ["Alertdan postmortemgacha bitta joyda", "From the alert to the postmortem in one place", "От алерта до постмортема в одном месте"],
+  "login.heroHint": ["DevOps, SRE va tizim administratorlari uchun operatsion konsol.", "An operations console for DevOps, SRE and system administrators.", "Операционная консоль для DevOps, SRE и системных администраторов."],
 
   "pw.change": ["Parolni almashtirish", "Change the password", "Сменить пароль"],
   "pw.changed": ["Parol almashtirildi", "Password changed", "Пароль изменён"],
