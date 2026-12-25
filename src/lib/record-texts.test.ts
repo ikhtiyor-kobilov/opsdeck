@@ -37,21 +37,19 @@ describe("localizeRecord", () => {
   });
 
   it("translates the values the system stores, and copies the ones people type", () => {
-    expect(show("moved INC-1001 to resolved", "uz")).toBe("INC-1001 holatini o'zgartirdi: Yopildi");
     expect(show("moved task TSK-1004 to in progress", "uz")).toBe("TSK-1004 vazifasi holatini o'zgartirdi: Jarayonda");
-    expect(show("granted change:approve for editor", "uz")).toBe("Yetakchi muhandis roliga huquq berdi: O'zgarishni tasdiqlash yoki rad etish");
-    expect(show("Status changed from open to investigating.", "uz")).toBe("Holat o'zgardi: Ochiq, endi Tekshirilmoqda.");
+    expect(show("granted runbook:publish for editor", "uz")).toBe("Yetakchi muhandis roliga huquq berdi: Runbookni nashr qilish");
     expect(show("api-2 qayta ishga tushdi.", "uz")).toBe("api-2 qayta ishga tushdi.");
   });
 
   it("prefers the more specific sentence", () => {
     expect(show("created runbook “DNS: qayta yuklash”", "uz")).toBe("“DNS: qayta yuklash” runbookini yaratdi");
-    expect(show("deleted draft CHG-1003: EOS", "uz")).toBe("CHG-1003 qoralamasini o'chirdi: EOS");
+    expect(show("deleted TSK-1003: EOS", "uz")).toBe("TSK-1003 vazifasini o'chirdi: EOS");
   });
 
   it("has a translation for every text the code writes", () => {
     const texts = writtenTexts();
-    expect(texts.length).toBeGreaterThan(40);
+    expect(texts.length).toBeGreaterThan(25);
     expect(texts.filter((text) => show(text, "uz") === text || show(text, "ru") === text)).toEqual([]);
   });
 });

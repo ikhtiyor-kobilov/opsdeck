@@ -3,19 +3,10 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { activityLog, webhooks, type Webhook } from "@/db/schema";
 import { background } from "@/lib/background";
-import { guardedRequest } from "@/lib/ops/probe";
+import { guardedRequest } from "@/lib/ops/net-guard";
 import { signPayload } from "@/lib/security";
 
-export const WEBHOOK_EVENTS = [
-  "incident.created",
-  "incident.status_changed",
-  "incident.resolved",
-  "alert.firing",
-  "alert.resolved",
-  "change.status_changed",
-  "runbook.published",
-  "deployment.finished",
-] as const;
+export const WEBHOOK_EVENTS = ["runbook.published"] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -23,7 +14,7 @@ const RETRY_DELAYS_MS = [0, 2_000, 10_000];
 
 async function attempt(hook: Webhook, event: string, delivery: string, body: string) {
   try {
-    // Same guard as the monitors: a webhook must not reach the metadata service either.
+    // A webhook must not reach the metadata service of a cloud or this container.
     const response = await guardedRequest(hook.url, {
       method: "POST",
       headers: {

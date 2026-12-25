@@ -17,7 +17,6 @@ export const GET = withAuth(async ({ request }) => {
   const data = await listRunbooks({
     q: params.get("q") ?? undefined,
     status: params.get("status") ?? undefined,
-    service: params.get("service") ?? undefined,
     tag: params.get("tag") ?? undefined,
     track: params.get("track") ?? undefined,
   });
@@ -57,7 +56,6 @@ export const POST = withWriter(async ({ user, request }) => {
       track: input.track ?? null,
       tags: input.tags,
       status: input.status,
-      serviceId: input.serviceId ?? null,
       authorId: user.id,
       estimatedMinutes: input.estimatedMinutes,
       version: 1,

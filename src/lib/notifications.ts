@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { notifications, users, type User } from "@/db/schema";
 import { DEFAULT_LOCALE, isLocale, translate, type Locale } from "@/lib/dictionaries";
 
-export type NotificationKind = "incident" | "reminder" | "mention" | "system" | "alert";
+export type NotificationKind = "reminder" | "mention" | "system";
 
 type Content = {
   kind: NotificationKind;
@@ -42,15 +42,6 @@ export async function notifyUsers(userIds: number[], content: ContentFor) {
     .select({ id: users.id, locale: users.locale })
     .from(users)
     .where(and(eq(users.active, true), inArray(users.id, [...new Set(userIds)])));
-  await insertFor(recipients, content);
-}
-
-/** Notify every active user that holds one of the given roles. */
-export async function notifyRoles(roles: User["role"][], content: ContentFor) {
-  const recipients = await db
-    .select({ id: users.id, locale: users.locale })
-    .from(users)
-    .where(and(eq(users.active, true), inArray(users.role, roles)));
   await insertFor(recipients, content);
 }
 

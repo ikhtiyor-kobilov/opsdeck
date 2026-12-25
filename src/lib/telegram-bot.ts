@@ -1,13 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { alerts, documents, files, incidents, reminders, services, tasks, users } from "@/db/schema";
+import { documents, files, reminders, tasks, users } from "@/db/schema";
 import { baseUrl } from "@/lib/base-url";
 import { MAX_FILE_BYTES } from "@/lib/knowledge/options";
 import { noteTitle } from "@/lib/markdown";
-import { acknowledgeAlert } from "@/lib/ops/alert-state";
-import { onCallNow } from "@/lib/ops/oncall-store";
-import { alertText } from "@/lib/ops/service-board";
 import { searchEverything } from "@/lib/ops/search";
 import { createTask, finishTask } from "@/lib/ops/tasks";
 import { taskSchema } from "@/lib/ops/validation";
@@ -18,7 +15,7 @@ import { answerButton, COMMANDS, downloadTelegramFile, escapeHtml, removeButtons
 import { formatInZone } from "@/lib/time";
 import { fileType } from "@/lib/uploads";
 
-/** What the bot answers to. Sending alerts out lives in `telegram.ts`. */
+/** What the bot answers to. Sending messages out lives in `telegram.ts`. */
 
 const PAIRING_TTL_MS = 30 * 60_000;
 
@@ -64,7 +61,7 @@ async function allowed(member: Member, section: SectionKey, permission?: string)
 async function handleButton(callback: NonNullable<TelegramUpdate["callback_query"]>, token: string): Promise<string> {
   const member = callback.from ? await memberByChat(callback.from.id) : undefined;
   const say = sayIn(member?.locale ?? callback.from?.language_code?.slice(0, 2));
-  const [, action, rest] = /^(ack|done|save):(\w+)$/.exec(callback.data ?? "") ?? [];
+  const [, action, rest] = /^(done|save):(\w+)$/.exec(callback.data ?? "") ?? [];
   if (!action || !rest) return say("tg.unknownButton");
   if (!member) return say("tg.notLinked");
   const { message } = callback;
@@ -75,12 +72,9 @@ async function handleButton(callback: NonNullable<TelegramUpdate["callback_query
     const text = message?.reply_to_message?.text?.trim();
     if (!text) return say("tg.unknownButton");
     answer = rest === "task" ? await saveTask(member, text, say) : await saveNote(member, text, say);
-  } else if (action === "done") {
+  } else {
     if (!(await allowed(member, "tasks", "task:manage"))) return say("tg.noRight");
     answer = say((await finishTask(Number(rest), member)) ? "tg.taskDone" : "tg.taskGone");
-  } else {
-    if (!(await allowed(member, "alerts", "alert:manage"))) return say("tg.noPermission");
-    answer = say((await acknowledgeAlert(Number(rest), member)) ? "tg.acked" : "tg.alreadyHandled");
   }
   if (message) await removeButtons(message.chat.id, message.message_id, token);
   // The little pop-up over a button shows 200 characters at most.
@@ -132,7 +126,7 @@ async function savePicture(member: Member, message: NonNullable<TelegramUpdate["
 
 type Command = (typeof COMMANDS)[number];
 /** Commands of a closed section are neither listed nor answered. */
-const COMMAND_SECTION: Partial<Record<Command, SectionKey>> = { task: "tasks", tasks: "tasks", note: "notes", reminders: "reminders", alerts: "alerts", status: "incidents", oncall: "oncall" };
+const COMMAND_SECTION: Partial<Record<Command, SectionKey>> = { task: "tasks", tasks: "tasks", note: "notes", reminders: "reminders" };
 
 export async function handleTelegramUpdate(update: TelegramUpdate): Promise<TelegramResult> {
   const { botToken } = (await getSettings()).telegram;
@@ -140,7 +134,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<Tele
   if (update.callback_query) return answerButton(update.callback_query.id, await handleButton(update.callback_query, botToken), botToken);
 
   const message = update.message;
-  // In groups the bot only posts alerts; answering every message would be noise.
+  // Everything the bot says is personal, so it stays silent in groups.
   if (!message || message.chat.type !== "private") return { ok: true };
   const text = message.text?.trim() ?? "";
   const chat = String(message.chat.id);
@@ -154,7 +148,7 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<Tele
   if (command === "/start" && argument) {
     const pairing = await consumePairing(argument);
     if (!pairing) return sendTelegramMessage(chat, say("tg.badCode"));
-    // One chat belongs to one account, otherwise "acknowledge" could not tell who pressed it.
+    // One chat belongs to one account, otherwise a button could not tell who pressed it.
     await db.update(users).set({ telegramChatId: null, telegramEnabled: false }).where(and(eq(users.telegramChatId, chat), ne(users.id, pairing.userId)));
     const [linked] = await db.update(users).set({ telegramChatId: chat, telegramEnabled: true }).where(eq(users.id, pairing.userId)).returning({ locale: users.locale });
     const own = sayIn(linked?.locale);
@@ -198,38 +192,6 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<Tele
       if (argument.length < 2) return sendTelegramMessage(chat, say("tg.findUsage"));
       const hits = (await searchEverything(argument, { userId: member.id, open })).slice(0, 10);
       return sendTelegramMessage(chat, hits.length === 0 ? say("common.noResults") : hits.map((hit) => `${say(`cmd.kind.${hit.kind}`)}: <a href="${escapeHtml(`${baseUrl()}${hit.href}`)}">${escapeHtml(hit.title)}</a>`).join("\n"));
-    }
-    case "/status": {
-      const open = await db
-        .select({ ref: incidents.ref, title: incidents.title, severity: incidents.severity, service: services.name })
-        .from(incidents)
-        .leftJoin(services, eq(services.id, incidents.serviceId))
-        .where(ne(incidents.status, "resolved"))
-        .orderBy(incidents.severity, desc(incidents.detectedAt))
-        .limit(8);
-      return sendTelegramMessage(
-        chat,
-        open.length === 0
-          ? say("deck.noIncidents")
-          : [`<b>${say("deck.openIncidents")}</b>`, ...open.map((row) => `${row.severity.toUpperCase()} ${escapeHtml(row.ref)}: ${escapeHtml(row.title)}${row.service ? ` (${escapeHtml(row.service)})` : ""}`)].join("\n"),
-      );
-    }
-    case "/alerts": {
-      const live = await db
-        .select({ title: alerts.title, source: alerts.source, severity: alerts.severity, status: alerts.status })
-        .from(alerts)
-        .where(inArray(alerts.status, ["firing", "acknowledged"]))
-        .orderBy(alerts.status, alerts.severity, desc(alerts.createdAt))
-        .limit(10);
-      return sendTelegramMessage(chat, live.length === 0 ? say("al.allClear") : live.map((row) => `<b>${say(`al.sev.${row.severity}`)}</b> ${escapeHtml(alertText(row.title, row.source, member.locale, say))} (${say(`al.status.${row.status}`).toLowerCase()})`).join("\n"));
-    }
-    case "/oncall": {
-      const duty = await onCallNow();
-      const names = new Map((await db.select({ id: users.id, name: users.name }).from(users)).map((row) => [row.id, row.name]));
-      return sendTelegramMessage(
-        chat,
-        duty.length === 0 ? say("oc.none") : duty.map(({ schedule, current }) => `<b>${escapeHtml(schedule.name)}</b>: ${current ? `${escapeHtml(names.get(current.userId) ?? "")}, ${say("oc.until", { time: formatInZone(current.end, member.timezone, "datetime", member.locale) })}` : say("oc.nobody")}`).join("\n"),
-      );
     }
     case "/reminders": {
       const rows = await db

@@ -18,8 +18,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("adm.tab.content") };
 }
 
-/** Where a new record of each kind is made. Alerts come from monitoring, not from people. */
-const CREATE: Partial<Record<ContentKind, string>> = { tasks: "/tasks", notes: "/notes", documents: "/documents/new", sheets: "/sheets", files: "/files", runbooks: "/runbooks/new", services: "/services", incidents: "/incidents/new", changes: "/changes", reminders: "/reminders" };
+/** Where a new record of each kind is made. */
+const CREATE: Record<ContentKind, string> = { tasks: "/tasks", notes: "/notes", documents: "/documents/new", sheets: "/sheets", files: "/files", runbooks: "/runbooks/new", reminders: "/reminders" };
 
 export default async function ContentPage({ searchParams }: { searchParams: Promise<{ kind?: string; q?: string; page?: string }> }) {
   const [{ t }, params, user] = await Promise.all([getI18n(), searchParams, requireUser()]);
@@ -37,7 +37,7 @@ export default async function ContentPage({ searchParams }: { searchParams: Prom
         title={t("adm.tab.content")}
         description={t("adm.content.description")}
         actions={
-          CREATE[kind] && open.has(kind) ? (
+          open.has(kind) ? (
             <Link href={CREATE[kind]} className="btn btn-primary">
               <Plus size={16} /> {t("common.add")}
             </Link>

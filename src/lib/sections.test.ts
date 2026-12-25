@@ -9,22 +9,22 @@ describe("sections", () => {
   });
 
   it("keeps a section closed, ignores unknown names and roles", () => {
-    const access = readSections({ alerts: [], changes: ["admin", "boss"], racks: ["admin"] });
-    expect(access.alerts).toEqual([]);
-    expect(access.changes).toEqual(["admin"]);
+    const access = readSections({ files: [], sheets: ["admin", "boss"], racks: ["admin"] });
+    expect(access.files).toEqual([]);
+    expect(access.sheets).toEqual(["admin"]);
     expect(access).not.toHaveProperty("racks");
-    expect(openSections(access, "operator")).not.toContain("changes");
-    expect(openSections(access, "admin")).toContain("changes");
-    expect(openSections(access, "admin")).not.toContain("alerts");
+    expect(openSections(access, "operator")).not.toContain("sheets");
+    expect(openSections(access, "admin")).toContain("sheets");
+    expect(openSections(access, "admin")).not.toContain("files");
   });
 
   it("knows which section an API path belongs to", () => {
     expect(sectionOfApi("/api/tasks/5")).toBe("tasks");
     expect(sectionOfApi("/api/runs/5")).toBe("runbooks");
-    expect(sectionOfApi("/api/export/incidents")).toBe("incidents");
+    expect(sectionOfApi("/api/export/runbooks")).toBe("runbooks");
     expect(sectionOfApi("/api/sheets/3/rows")).toBe("sheets");
     // The router decodes an address before it picks the export, so the guard has to as well.
-    expect(sectionOfApi("/api/export/%69ncidents")).toBe("incidents");
+    expect(sectionOfApi("/api/export/%72unbooks")).toBe("runbooks");
     expect(sectionOfApi("/api/%74asks")).toBe("tasks");
     expect(sectionOfApi("/api/export/%E0%A4%A")).toBeNull();
     expect(sectionOfApi("/api/constructor")).toBeNull();
@@ -36,6 +36,6 @@ describe("sections", () => {
 describe("preferences", () => {
   it("survives values of another version", () => {
     expect(readPreferences(null)).toEqual(DEFAULT_PREFERENCES);
-    expect(readPreferences({ density: "compact", effects: "party", hidden: ["racks"], startPage: "notes" })).toEqual({ ...DEFAULT_PREFERENCES, density: "compact", startPage: "notes" });
+    expect(readPreferences({ density: "compact", effects: "party", hidden: ["racks", "files"], startPage: "notes" })).toEqual({ ...DEFAULT_PREFERENCES, density: "compact", hidden: ["files"], startPage: "notes" });
   });
 });

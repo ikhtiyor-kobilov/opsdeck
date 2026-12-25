@@ -10,7 +10,7 @@ import { requireSection } from "@/lib/auth";
 import { getI18n } from "@/lib/i18n";
 import { TRACKS } from "@/lib/ops/options";
 import { listTemplates } from "@/lib/ops/runbook-templates";
-import { listRunbooks, listServiceOptions } from "@/lib/queries";
+import { listRunbooks } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
 import { RUNBOOK_STATUS } from "@/lib/utils";
 
@@ -19,11 +19,11 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.runbooks") };
 }
 
-type Search = { q?: string; status?: string; service?: string; tag?: string; track?: string };
+type Search = { q?: string; status?: string; tag?: string; track?: string };
 
 export default async function RunbooksPage({ searchParams }: { searchParams: Promise<Search> }) {
   const [{ t, locale }, params, user] = await Promise.all([getI18n(), searchParams, requireSection("runbooks")]);
-  const [runbooks, services] = await Promise.all([listRunbooks(params), listServiceOptions()]);
+  const runbooks = await listRunbooks(params);
   const groups = [...Map.groupBy(runbooks, (runbook) => runbook.category)].sort(([a], [b]) => a.localeCompare(b));
   const track = TRACKS.find((value) => value === params.track);
   // A track somebody has not written for yet is an invitation, not a failed search.
@@ -52,8 +52,7 @@ export default async function RunbooksPage({ searchParams }: { searchParams: Pro
       <FilterBar
         placeholder={t("rb.search")}
         filters={[
-          { key: "status", label: t("common.status"), options: [{ value: "all", label: t("inc.anyStatus") }, ...(["published", "draft", "deprecated"] as const).map((value) => ({ value, label: t(`rb.status.${value}`) }))] },
-          { key: "service", label: t("common.service"), options: [{ value: "all", label: t("rb.allServices") }, ...services.map((service) => ({ value: service.slug, label: service.name }))] },
+          { key: "status", label: t("common.status"), options: [{ value: "all", label: t("rb.anyStatus") }, ...(["published", "draft", "deprecated"] as const).map((value) => ({ value, label: t(`rb.status.${value}`) }))] },
         ]}
       />
       {params.tag ? (
@@ -77,7 +76,7 @@ export default async function RunbooksPage({ searchParams }: { searchParams: Pro
               <ul className="divide-y divide-line">
                 {items.map((runbook) => (
                   <li key={runbook.id}>
-                    <Link href={`/runbooks/${runbook.slug}`} className="grid items-center gap-x-6 gap-y-1 px-4 py-3 hover:bg-surface-2 md:grid-cols-[1fr_120px_150px_80px_190px]">
+                    <Link href={`/runbooks/${runbook.slug}`} className="grid items-center gap-x-6 gap-y-1 px-4 py-3 hover:bg-surface-2 md:grid-cols-[1fr_120px_80px_190px]">
                       <span className="min-w-0">
                         <span className="flex flex-wrap items-center gap-2 text-[14px] font-medium">
                           {runbook.title}
@@ -86,7 +85,6 @@ export default async function RunbooksPage({ searchParams }: { searchParams: Pro
                         {runbook.summary ? <span className="block truncate text-[14px] text-muted">{runbook.summary}</span> : null}
                       </span>
                       <span>{runbook.track ? <TrackChip track={runbook.track} label={t(`track.${runbook.track}`)} /> : null}</span>
-                      <span className="truncate text-[14px] text-muted">{runbook.serviceName}</span>
                       <span className="text-[14px]">{t("rb.minutes", { count: runbook.estimatedMinutes })}</span>
                       <span className="text-[13px] text-muted">
                         {runbook.lastRunAt ? (

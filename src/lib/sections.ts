@@ -6,12 +6,8 @@ import type { RoleKey } from "@/lib/rbac";
  * and the bot. Switching a section off hides it, it never deletes anything.
  */
 export const SECTION_GROUPS = {
-  respond: ["alerts", "incidents", "oncall"],
-  reliability: ["services", "monitors", "slos"],
-  delivery: ["changes", "deployments", "tasks", "reminders"],
-  infrastructure: ["assets", "backups"],
+  work: ["tasks", "reminders"],
   knowledge: ["runbooks", "documents", "notes", "sheets", "files"],
-  insight: ["reports"],
 } as const;
 
 /**
@@ -79,20 +75,9 @@ const API_SECTIONS: Record<string, SectionKey> = {
   runs: "runbooks",
   documents: "documents",
   sheets: "sheets",
-  services: "services",
-  incidents: "incidents",
-  alerts: "alerts",
-  changes: "changes",
-  oncall: "oncall",
-  monitors: "monitors",
-  slos: "slos",
-  deployments: "deployments",
-  assets: "assets",
-  backups: "backups",
-  postmortems: "incidents",
 };
 
-/** As the router reads it: "%69ncidents" and "incidents" are the same address. */
+/** As the router reads it: "%74asks" and "tasks" are the same address. */
 function decodeSegment(segment = ""): string {
   try {
     return decodeURIComponent(segment);

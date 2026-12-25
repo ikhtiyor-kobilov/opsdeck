@@ -41,7 +41,6 @@ services:
       # Everything below is optional; see .env.example.
       OPSCRAFT_TIMEZONE: ${OPSCRAFT_TIMEZONE:-UTC}
       SESSION_IDLE_MINUTES: ${SESSION_IDLE_MINUTES:-720}
-      STATUS_PAGE_PUBLIC: ${STATUS_PAGE_PUBLIC:-true}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       CRON_TOKEN: ${CRON_TOKEN:-}

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Loader2 } from "lucide-react";
-import { ErrorNote, Field, IdSelect, useAction } from "@/components/form";
+import { ErrorNote, Field, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { TrackIcon } from "@/components/track";
@@ -16,7 +16,6 @@ type Starter = { id: string; track: Track | null; title: string; summary: string
 
 type Props = {
   runbook: Runbook | null;
-  services: { id: number; name: string }[];
   categories: string[];
   canPublish: boolean;
   /** Text a new runbook starts with, when somebody came here from a template. */
@@ -25,7 +24,7 @@ type Props = {
   templates?: Starter[];
 };
 
-export function RunbookEditor({ runbook, services, categories, canPublish, initial, track, templates = [] }: Props) {
+export function RunbookEditor({ runbook, categories, canPublish, initial, track, templates = [] }: Props) {
   const { t } = useI18n();
   const router = useRouter();
   const { run, pending, error } = useAction();
@@ -37,7 +36,6 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
     track: runbook ? runbook.track : (initial?.track ?? track ?? null),
     tags: (runbook?.tags ?? initial?.tags ?? []).join(", "),
     status: runbook?.status ?? "draft",
-    serviceId: runbook?.serviceId ?? null,
     estimatedMinutes: runbook?.estimatedMinutes ?? initial?.estimatedMinutes ?? 10,
     revisionNote: "",
   });
@@ -165,9 +163,6 @@ export function RunbookEditor({ runbook, services, categories, canPublish, initi
                 </option>
               ))}
             </select>
-          </Field>
-          <Field label={t("common.service")} hint={t("rb.serviceHint")}>
-            <IdSelect value={form.serviceId} onChange={(serviceId) => set({ serviceId })} options={services.map((service) => ({ value: service.id, label: service.name }))} />
           </Field>
           <Field label={t("rb.field.category")}>
             <input required minLength={2} maxLength={48} list="runbook-categories" className="input" value={form.category} onChange={(event) => set({ category: event.target.value })} />

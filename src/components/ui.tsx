@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties, type ReactNode } from "react";
+import { type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { ACCENTS, cn, initials } from "@/lib/utils";
 
@@ -83,28 +83,6 @@ export function EmptyState({ title, description, action }: { title: string; desc
   );
 }
 
-/** Trend line for a reading. `min`/`max` shade the allowed band when given. */
-export function Sparkline({ data, width = 96, height = 28, min, max, className }: { data: number[]; width?: number; height?: number; min?: number | null; max?: number | null; className?: string }) {
-  if (data.length < 2) return null;
-  const known = [...data, ...(min ?? null) !== null ? [min as number] : [], ...(max ?? null) !== null ? [max as number] : []];
-  const low = Math.min(...known);
-  const high = Math.max(...known);
-  const span = high - low || 1;
-  const y = (value: number) => 3 + (1 - (value - low) / span) * (height - 6);
-  const x = (index: number) => (index / (data.length - 1)) * (width - 6) + 3;
-  const last = data.length - 1;
-  const top = y(max ?? high);
-  const bottom = y(min ?? low);
-  const banded = (min ?? null) !== null || (max ?? null) !== null;
-  return (
-    <svg width={width} height={height} className={cn("shrink-0", className)} aria-hidden>
-      {banded ? <rect x="0" y={top} width={width} height={Math.max(bottom - top, 1)} className="fill-safe/20" /> : null}
-      <polyline points={data.map((value, index) => `${x(index)},${y(value)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-      <circle cx={x(last)} cy={y(data[last]!)} r="2.5" fill="currentColor" />
-    </svg>
-  );
-}
-
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="figure rounded-tag border border-line bg-surface-2 px-1.5 text-[12px] leading-5 text-muted">{children}</kbd>;
 }
@@ -129,21 +107,5 @@ export function Meter({ value, tone, label, className }: { value: number; tone?:
     <span role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={cn("meter", className)} style={color ? ({ "--tone": color } as CSSProperties) : undefined}>
       <span style={{ width: `${percent}%` }} />
     </span>
-  );
-}
-
-/** Name and value pairs of a record. Pairs without a value are left out. */
-export function Facts({ items, className }: { items: [label: ReactNode, value: ReactNode][]; className?: string }) {
-  return (
-    <dl className={cn("facts", className)}>
-      {items
-        .filter(([, value]) => value !== null && value !== undefined && value !== "")
-        .map(([label, value], index) => (
-          <Fragment key={index}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </Fragment>
-        ))}
-    </dl>
   );
 }

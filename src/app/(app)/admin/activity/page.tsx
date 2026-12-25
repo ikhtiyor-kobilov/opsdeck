@@ -18,7 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("nav.activity") };
 }
 
-const ENTITIES = ["runbook", "run", "service", "incident", "alert", "change", "task", "note", "document", "sheet", "file", "reminder", "user", "session", "token", "rbac", "settings", "integration", "escalation", "webhook"];
+const ENTITIES = ["runbook", "run", "task", "note", "document", "sheet", "file", "reminder", "user", "session", "token", "rbac", "settings", "webhook"];
 
 export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ q?: string; actor?: string; entity?: string; before?: string }> }) {
   const [{ t, locale }, params, user] = await Promise.all([getI18n(), searchParams, requireUser()]);

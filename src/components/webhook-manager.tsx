@@ -16,14 +16,14 @@ const VERIFY = `expected = "sha256=" + hmac_sha256(secret, raw_body).hex()
 if not constant_time_equal(expected, headers["x-opscraft-signature"]):
     reject()
 
-# x-opscraft-event     incident.created, alert.firing, ...
+# x-opscraft-event     runbook.published
 # x-opscraft-delivery  unique id, use it to drop repeated deliveries`;
 
 function HookForm({ hook, events, onDone }: { hook: Hook | null; events: string[]; onDone: () => void }) {
   const { t } = useI18n();
   const { run, pending, error, setError } = useAction();
   const [secret, setSecret] = useState<string | null>(null);
-  const [form, setForm] = useState({ name: hook?.name ?? "", url: hook?.url ?? "", events: hook?.events ?? ["incident.created", "incident.resolved"], active: hook?.active ?? true });
+  const [form, setForm] = useState({ name: hook?.name ?? "", url: hook?.url ?? "", events: hook?.events ?? events, active: hook?.active ?? true });
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
 
   if (secret) {

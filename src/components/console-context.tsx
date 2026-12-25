@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { SectionKey } from "@/lib/sections";
 
-export type Abilities = Record<"approve" | "admin" | "incident" | "note" | "task" | "document" | "sheet" | "runbook" | "change" | "deployment" | "monitor" | "asset", boolean>;
+export type Abilities = Record<"admin" | "task" | "document" | "runbook", boolean>;
 
 type ConsoleValue = {
   /** Sections open to this person's role. */

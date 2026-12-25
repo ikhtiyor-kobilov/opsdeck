@@ -13,7 +13,7 @@ import { canWrite } from "@/lib/rbac";
 import { localizeRecord } from "@/lib/record-texts";
 import { SECTION_KEYS } from "@/lib/sections";
 import { getSettings } from "@/lib/settings";
-import { telegramAudience } from "@/lib/telegram";
+import { telegramAudienceCount } from "@/lib/telegram";
 import { cn, formatBytes } from "@/lib/utils";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,7 +25,7 @@ export default async function AdminPage() {
   const [{ t, locale }, user] = await Promise.all([getI18n(), requireUser()]);
   // Somebody who may only manage integrations lands on what they can open.
   if (!canWrite(user, "workspace:manage")) redirect(adminTabsFor(user)[0]?.href ?? "/");
-  const [counts, storage, team, settings, audience, { rows: activity }] = await Promise.all([countContent(), getStorage(), listTeam(), getSettings(), telegramAudience(), listActivity({})]);
+  const [counts, storage, team, settings, audience, { rows: activity }] = await Promise.all([countContent(), getStorage(), listTeam(), getSettings(), telegramAudienceCount(), listActivity({})]);
   const active = team.filter((member) => member.active);
   const open = SECTION_KEYS.filter((key) => settings.sections[key].length > 0);
 
@@ -37,7 +37,7 @@ export default async function AdminPage() {
           { label: t("adm.members"), value: active.length, hint: t("adm.membersHint", { count: active.filter((member) => member.totpEnabled).length }) },
           { label: t("adm.sections"), value: `${open.length}/${SECTION_KEYS.length}`, hint: t("adm.sectionsHint") },
           { label: t("adm.storage"), value: formatBytes(storage.database), hint: t("adm.storageHint", { size: formatBytes(storage.uploads) }) },
-          { label: "Telegram", value: settings.telegram.botToken ? audience.length : "–", hint: t(settings.telegram.botToken ? "adm.telegramOn" : "adm.telegramOff"), tone: settings.telegram.botToken ? "default" : "warn" },
+          { label: "Telegram", value: settings.telegram.botToken ? audience : "–", hint: t(settings.telegram.botToken ? "adm.telegramOn" : "adm.telegramOff"), tone: settings.telegram.botToken ? "default" : "warn" },
         ]}
       />
       <section className="space-y-2.5">

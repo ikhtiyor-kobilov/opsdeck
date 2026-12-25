@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Activity,
   Bell,
   ChevronRight,
   BellRing,
@@ -19,7 +18,6 @@ import {
   Search,
   Settings2,
   SlidersHorizontal,
-  Siren,
   Sun,
   SunMoon,
   X,
@@ -56,16 +54,15 @@ function useLook(effects: Effects, density: Density) {
 
 /* ------------------------------------------------------------ navigation */
 
-type NavItem = { href: string; label: string; icon: ReactNode; count?: number; urgent?: boolean; family?: string[] };
+type NavItem = { href: string; label: string; icon: ReactNode; count?: number; family?: string[] };
 
-const URGENT = new Set<SectionKey>(["alerts", "monitors", "backups"]);
 const under = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
 function useNavigation(): { title: string; items: NavItem[] }[] {
   const { t } = useI18n();
   const { pulse } = usePulse();
   const { shown, can } = useConsole();
-  const counts: Partial<Record<SectionKey, number>> = { tasks: pulse.tasks, incidents: pulse.incidents, alerts: pulse.firing, changes: can.approve ? pulse.approvals : 0, monitors: pulse.monitorsDown, backups: pulse.backupsBad };
+  const counts: Partial<Record<SectionKey, number>> = { tasks: pulse.tasks };
   const groups = (Object.keys(SECTION_GROUPS) as SectionGroup[]).map((group) => ({
     title: t(`nav.${group}`),
     items: menuSections(SECTION_GROUPS[group], shown).map((key) => ({
@@ -73,7 +70,6 @@ function useNavigation(): { title: string; items: NavItem[] }[] {
       label: t(`nav.${key}`),
       icon: <SectionIcon section={key} size={ICON} />,
       count: counts[key],
-      urgent: URGENT.has(key),
       family: sectionFamily(key).map((member) => `/${member}`),
     })),
   }));
@@ -109,9 +105,8 @@ function Sidebar({ compact, name, onNavigate }: { compact?: boolean; name: strin
                       {item.count ? (
                         <span
                           className={cn(
-                            "figure min-w-5 rounded-tag px-1.5 text-center text-[12px] leading-5",
+                            "figure min-w-5 rounded-tag bg-surface-2 px-1.5 text-center text-[12px] leading-5 text-muted",
                             compact && "absolute right-0 top-0 min-w-0 px-1 leading-4",
-                            item.urgent ? "bg-fire text-white" : "bg-surface-2 text-muted",
                           )}
                         >
                           {item.count}
@@ -125,26 +120,7 @@ function Sidebar({ compact, name, onNavigate }: { compact?: boolean; name: strin
           </div>
         ))}
       </nav>
-      {compact ? null : <OnDuty onNavigate={onNavigate} />}
     </div>
-  );
-}
-
-/** Who picks up the phone right now. The first thing anybody asks when something breaks. */
-function OnDuty({ onNavigate }: { onNavigate?: () => void }) {
-  const { t } = useI18n();
-  const { pulse } = usePulse();
-  if (pulse.onCall.length === 0) return null;
-  return (
-    <Link href="/oncall" onClick={onNavigate} className="block border-t border-line px-5 py-3 transition-colors hover:bg-surface-2">
-      <span className="block text-[12px] text-faint">{t("oc.now")}</span>
-      {pulse.onCall.map((row) => (
-        <span key={row.schedule} className="mt-1 flex items-baseline justify-between gap-3 text-[13px]">
-          <span className={cn("truncate font-medium", !row.person && "text-danger")}>{row.person ?? t("oc.nobody")}</span>
-          <span className="max-w-[45%] shrink-0 truncate text-muted">{row.schedule}</span>
-        </span>
-      ))}
-    </Link>
   );
 }
 
@@ -173,12 +149,7 @@ function useCreate(): { href: string; label: string; section: SectionKey }[] {
   const { t } = useI18n();
   const { open, can } = useConsole();
   const all: { section: SectionKey; can: boolean; href: string; label: string }[] = [
-    { section: "incidents", can: can.incident, href: "/incidents/new", label: t("inc.declare") },
-    { section: "changes", can: can.change, href: "/changes?new=1", label: t("ch.new") },
-    { section: "deployments", can: can.deployment, href: "/deployments?new=1", label: t("dep.new") },
     { section: "tasks", can: can.task, href: "/tasks?new=1", label: t("tk.new") },
-    { section: "monitors", can: can.monitor, href: "/monitors?new=1", label: t("mon.new") },
-    { section: "assets", can: can.asset, href: "/assets?new=1", label: t("as.new") },
     { section: "runbooks", can: can.runbook, href: "/runbooks/new", label: t("rb.new") },
     { section: "documents", can: can.document, href: "/documents/new", label: t("doc.new") },
   ];
@@ -224,20 +195,6 @@ function Clock() {
       <span className="max-md:sr-only">{t("common.tashkent")}</span>
       <span className="figure text-[14px] text-ink">{now ? formatInZone(now, "Asia/Tashkent", "time") : "--:--"}</span>
     </div>
-  );
-}
-
-function AlarmIndicator() {
-  const { t } = useI18n();
-  const { pulse } = usePulse();
-  const live = pulse.firing > 0;
-  const status = live ? t("al.unacknowledged") : t("al.allClear");
-  return (
-    <Link href="/alerts" aria-live="polite" title={status} className={cn("btn shrink-0 px-2.5", live ? "border-fire/60 bg-fire/15 text-danger hover:bg-fire/25" : "btn-ghost")}>
-      <Siren size={ICON} />
-      {live ? <span className="figure">{pulse.firing}</span> : null}
-      <span className="sr-only">{status}</span>
-    </Link>
   );
 }
 
@@ -338,7 +295,7 @@ function Segmented<T extends string>({ value, options, onChange, label }: { valu
   );
 }
 
-function UserMenu({ user, roleLabel, initialTheme, statusPage }: { user: SessionUser; roleLabel: string; initialTheme: Theme; statusPage: boolean }) {
+function UserMenu({ user, roleLabel, initialTheme }: { user: SessionUser; roleLabel: string; initialTheme: Theme }) {
   const { t, locale, setLocale } = useI18n();
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState(initialTheme);
@@ -391,11 +348,6 @@ function UserMenu({ user, roleLabel, initialTheme, statusPage }: { user: Session
             <Link href="/settings" onClick={() => setOpen(false)} className="nav-item">
               <Settings2 size={ICON} /> {t("nav.settings")}
             </Link>
-            {statusPage ? (
-              <a href="/status" target="_blank" rel="noreferrer" onClick={() => setOpen(false)} className="nav-item">
-                <Activity size={ICON} /> {t("st.title")}
-              </a>
-            ) : null}
             <button type="button" onClick={logout} disabled={leaving} className="nav-item w-full">
               {leaving ? <Loader2 size={ICON} className="animate-spin" /> : <LogOut size={ICON} />} {t("common.signOut")}
             </button>
@@ -411,19 +363,15 @@ function UserMenu({ user, roleLabel, initialTheme, statusPage }: { user: Session
 type Shortcut = { letter: string; href: string; label: string; section?: SectionKey };
 const SHORTCUTS: Shortcut[] = [
   { letter: "D", href: "/", label: "nav.deck" },
-  { letter: "A", href: "/alerts", label: "nav.alerts", section: "alerts" },
-  { letter: "S", href: "/services", label: "nav.services", section: "services" },
-  { letter: "M", href: "/monitors", label: "nav.monitors", section: "monitors" },
   { letter: "R", href: "/runbooks", label: "nav.runbooks", section: "runbooks" },
   { letter: "T", href: "/tasks", label: "nav.tasks", section: "tasks" },
   { letter: "N", href: "/notes", label: "nav.notes", section: "notes" },
-  { letter: "I", href: "/incidents/new", label: "inc.declare", section: "incidents" },
 ];
 
 /** Only the shortcuts that lead somewhere this person may go. */
 function useShortcuts() {
-  const { open, can } = useConsole();
-  return SHORTCUTS.filter(({ letter, section }) => (!section || open.has(section)) && (letter !== "I" || can.incident));
+  const { open } = useConsole();
+  return SHORTCUTS.filter(({ section }) => !section || open.has(section));
 }
 
 function Palette({ onClose }: { onClose: () => void }) {
@@ -569,17 +517,15 @@ type ShellProps = {
   theme: Theme;
   /** Remembered per browser: a large monitor and a laptop want different things. */
   collapsed: boolean;
-  statusPage: boolean;
   /** The account's own choice, or the workspace default. */
   effects: Effects;
   workspaceName: string;
   children: ReactNode;
 };
 
-function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspaceName, children }: ShellProps) {
+function Frame({ user, roleLabel, theme, collapsed, effects, workspaceName, children }: ShellProps) {
   const { t } = useI18n();
   useLook(effects, user.preferences.density);
-  const { open } = useConsole();
   const shortcuts = useShortcuts();
   const router = useRouter();
   const pathname = usePathname();
@@ -660,9 +606,8 @@ function Frame({ user, roleLabel, theme, collapsed, statusPage, effects, workspa
           <div className="flex shrink-0 items-center gap-2 max-sm:ml-auto sm:ml-3">
             <Clock />
             <CreateMenu />
-            {open.has("alerts") ? <AlarmIndicator /> : null}
             <Notifications />
-            <UserMenu user={user} roleLabel={roleLabel} initialTheme={theme} statusPage={statusPage} />
+            <UserMenu user={user} roleLabel={roleLabel} initialTheme={theme} />
           </div>
         </header>
         <main id="main" className="enter mx-auto w-full max-w-[1560px] flex-1 px-3 py-5 sm:px-6 sm:py-6">

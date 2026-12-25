@@ -65,7 +65,7 @@ export function ApiTokens({ tokens, baseUrl }: { tokens: Awaited<ReturnType<type
         {token ? (
           <div className="space-y-4 p-5">
             <SecretOnce label={t("tok.token")} value={token} />
-            <CodeBlock>{`curl -H "Authorization: Bearer ${token}" ${baseUrl}/api/incidents`}</CodeBlock>
+            <CodeBlock>{`curl -H "Authorization: Bearer ${token}" ${baseUrl}/api/tasks`}</CodeBlock>
             <button type="button" className="btn btn-primary" onClick={close}>
               {t("common.close")}
             </button>

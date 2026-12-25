@@ -1,50 +1,38 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { ActionButton, DateTimeInput, ErrorNote, Field, IdSelect, Sheet, SheetForm, useAction } from "@/components/form";
 import { useNewForm } from "@/components/hooks";
 import { useI18n } from "@/components/i18n-provider";
 import { MarkdownEditor } from "@/components/markdown-editor";
-import { SectionLink } from "@/components/section-link";
 import { Time } from "@/components/time";
 import { Avatar } from "@/components/ui";
-import { api, changedFields } from "@/lib/client";
+import { changedFields } from "@/lib/client";
 import { calloutLabels, renderMarkdown } from "@/lib/markdown";
 import { TASK_KINDS, TASK_PRIORITIES, TASK_STATUSES } from "@/lib/ops/options";
 import type { TaskRow } from "@/lib/ops/queries";
 import { cn } from "@/lib/utils";
 
 type Member = { id: number; name: string };
-type Options = { services: { id: number; name: string }[] };
-type Defaults = { kind?: string; incidentId?: number | null; serviceId?: number | null };
 
 const PRIORITY: Record<string, string> = { p1: "bg-fire/15 text-danger", p2: "bg-alarm/15 text-hot", p3: "bg-surface-2 text-ink", p4: "bg-surface-2 text-muted" };
 
-function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow | null; defaults?: Defaults; members: Member[]; readOnly?: boolean; onDone: () => void }) {
+function TaskForm({ task, members, readOnly, onDone }: { task: TaskRow | null; members: Member[]; readOnly?: boolean; onDone: () => void }) {
   const { t } = useI18n();
   const { run, pending, error } = useAction();
-  const [options, setOptions] = useState<Options | null>(null);
   const [form, setForm] = useState({
     title: task?.title ?? "",
     description: task?.description ?? "",
-    kind: task?.kind ?? defaults?.kind ?? "task",
+    kind: task?.kind ?? "task",
     status: task?.status ?? "todo",
     priority: task?.priority ?? "p3",
     assigneeId: task?.assigneeId ?? null,
     dueAt: task?.dueAt ? new Date(task.dueAt).toISOString() : null,
-    serviceId: task?.serviceId ?? defaults?.serviceId ?? null,
-    incidentId: task?.incidentId ?? defaults?.incidentId ?? null,
     externalRef: task?.externalRef ?? "",
   });
   const [opened] = useState(form);
   const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
-  const linked = form.serviceId || form.externalRef;
-  const loadOptions = async () => {
-    if (options) return;
-    const result = await api<Options>("/api/options");
-    if (result.ok) setOptions(result.data);
-  };
 
   if (readOnly && task) {
     return (
@@ -76,14 +64,6 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
       {task ? (
         <p className="text-[13px] text-muted">
           {task.createdByName}, <Time value={task.createdAt} />
-          {task.incidentId ? (
-            <>
-              {", "}
-              <SectionLink href={`/incidents/${task.incidentId}`} className="link">
-                {task.incidentRef}
-              </SectionLink>
-            </>
-          ) : null}
         </p>
       ) : null}
       <Field label={t("tk.title")}>
@@ -127,18 +107,10 @@ function TaskForm({ task, defaults, members, readOnly, onDone }: { task: TaskRow
             ))}
           </select>
         </Field>
+        <Field label={t("tk.externalRef")}>
+          <input maxLength={120} className="input" placeholder={t("tk.externalRefHint")} value={form.externalRef} onChange={(event) => set({ externalRef: event.target.value })} />
+        </Field>
       </div>
-      <details open={Boolean(linked)} onToggle={() => void loadOptions()} className="border-t border-line pt-3">
-        <summary className="label cursor-pointer">{t("tk.links")}</summary>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <Field label={t("common.service")}>
-            <IdSelect value={form.serviceId} onChange={(serviceId) => set({ serviceId })} options={options?.services.map((s) => ({ value: s.id, label: s.name })) ?? (form.serviceId ? [{ value: form.serviceId, label: task?.serviceName ?? "…" }] : [])} />
-          </Field>
-          <Field label={t("tk.externalRef")}>
-            <input maxLength={120} className="input" placeholder={t("tk.externalRefHint")} value={form.externalRef} onChange={(event) => set({ externalRef: event.target.value })} />
-          </Field>
-        </div>
-      </details>
     </SheetForm>
   );
 }
@@ -155,32 +127,6 @@ export function NewTask({ members }: { members: Member[] }) {
         <TaskForm task={null} members={members} onDone={form.close} />
       </Sheet>
     </>
-  );
-}
-
-/** One-line add for lists on other pages, such as the follow-ups of an incident. */
-export function TaskComposer({ defaults, members }: { defaults: Defaults; members: Member[] }) {
-  const { t } = useI18n();
-  const { run, pending, error } = useAction();
-  const [title, setTitle] = useState("");
-  const [assigneeId, setAssigneeId] = useState<number | null>(null);
-  return (
-    <form
-      className="space-y-2 border-t border-line p-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void run("/api/tasks", { method: "POST", body: { ...defaults, title, assigneeId } }, { toast: t("tk.created"), then: () => setTitle("") });
-      }}
-    >
-      <input required minLength={3} maxLength={200} className="input" placeholder={t("inc.addFollowUp")} aria-label={t("inc.addFollowUp")} value={title} onChange={(event) => setTitle(event.target.value)} />
-      <div className="flex gap-2">
-        <IdSelect label={t("tk.assignee")} value={assigneeId} onChange={setAssigneeId} options={members.map((member) => ({ value: member.id, label: member.name }))} empty={t("tk.unassigned")} />
-        <button type="submit" disabled={pending || title.trim().length < 3} className="btn btn-ghost">
-          {pending ? <Loader2 size={15} className="animate-spin" /> : null} {t("common.add")}
-        </button>
-      </div>
-      <ErrorNote>{error}</ErrorNote>
-    </form>
   );
 }
 

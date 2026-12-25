@@ -60,12 +60,6 @@ export function PulseProvider({ initial, children }: { initial: Pulse; children:
     };
   }, [router]);
 
-  // On every poll, not on a new count only: opening another page writes its own title.
-  useEffect(() => {
-    const base = document.title.replace(/^\(\d+\) /, "");
-    document.title = pulse.firing > 0 ? `(${pulse.firing}) ${base}` : base;
-  }, [pulse]);
-
   const value = useMemo(() => ({ pulse }), [pulse]);
   return <PulseContext.Provider value={value}>{children}</PulseContext.Provider>;
 }

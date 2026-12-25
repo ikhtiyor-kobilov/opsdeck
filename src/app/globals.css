@@ -137,11 +137,6 @@
   from { transform: translate3d(-8%, 0, 0); }
   to { transform: translate3d(8%, 0, 0); }
 }
-/* An unacknowledged alert keeps sending out a ring until somebody takes it. */
-@keyframes ping-ring {
-  from { opacity: 0.85; transform: scale(1); }
-  80%, to { opacity: 0; transform: scale(2.4); }
-}
 /* ============================================================ aurora layer */
 
 /*
@@ -282,22 +277,9 @@
   @media (max-width: 639px) { .uptime { gap: 1px; } .uptime > span { border-radius: 0; } }
 
   /* Two columns of a record: what it is, and what it says. */
-  .facts { display: grid; align-content: start; grid-template-columns: minmax(96px, auto) 1fr; gap: 9px 18px; font-size: 14px; }
-  .facts > dt { color: var(--color-muted); font-size: 13px; line-height: 21px; }
-  .facts > dd { min-width: 0; overflow-wrap: anywhere; }
-
-  /* A state that can be changed on the spot: reads as a label, works as a list. */
-  .chip.chip-select { appearance: none; min-height: 26px; padding-right: 20px; cursor: pointer; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: right 11px center, right 7px center; background-size: 4px 4px; background-repeat: no-repeat; }
-  .chip-select option { color: var(--color-ink); background: var(--color-surface); }
-
   /* A row of a list that opens something. */
   .row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; transition: background-color 0.12s; }
   a.row:hover, button.row:hover { background: color-mix(in oklab, var(--color-ink) 4%, transparent); }
-
-  /* On-call timeline: one lane per rotation, time runs to the right. */
-  .lane { position: relative; height: 34px; background: color-mix(in oklab, var(--color-ink) 4%, transparent); border-radius: var(--radius-tag); }
-  .shift { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; padding-inline: 4px; border-radius: var(--radius-tag); border-right: 2px solid var(--color-surface); color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap; }
-  .shift[data-gap="true"] { color: var(--color-danger); background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-fire) 22%, transparent) 0 4px, transparent 4px 9px); }
 
   .track-card { display: flex; flex-direction: column; gap: 9px; height: 100%; padding: 14px 16px; transition: border-color 0.15s; }
   .track-card:hover { border-color: var(--color-line-strong); }
@@ -583,42 +565,7 @@
   }
   .table tbody tr:hover { background: color-mix(in oklab, var(--color-ink) 4%, transparent); }
 
-  /* --------------------------------------------------------- service board */
-
-  .service-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; }
-  .service-tile {
-    --lamp: var(--color-ok);
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 10px;
-    height: 100%;
-    min-height: 84px;
-    padding: 12px 14px;
-    border-radius: var(--radius-panel);
-    border: 1px solid var(--color-line);
-    background: var(--color-surface);
-    transition: border-color 0.15s, background-color 0.15s;
-  }
-  a.service-tile:hover { border-color: var(--color-line-strong); }
-  .service-tile[data-lamp="critical"] { --lamp: var(--color-danger); }
-  .service-tile[data-lamp="warning"] { --lamp: var(--color-warn); }
-  .service-tile[data-lamp="info"] { --lamp: var(--color-ink); }
-  .service-tile[data-lamp="maintenance"] { --lamp: var(--color-info); }
-  .service-tile:not([data-lamp="off"]) { border-color: color-mix(in oklab, var(--lamp) 40%, var(--color-line)); background: color-mix(in oklab, var(--lamp) 6%, var(--color-surface)); }
-  .service-tile .state { color: var(--lamp); }
-
-  .beacon { position: relative; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--lamp, var(--color-ok)); }
-  .beacon[data-live="true"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: inherit;
-    animation: ping-ring 1.7s ease-out infinite;
-  }
-
+  .beacon { position: relative; width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--color-ok); }
   .lamp { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--color-line-strong); }
 
   /* ----------------------------------------------------------- side sheet */
@@ -728,8 +675,6 @@
   }
   .aurora::before { animation: none !important; }
   /* Without the ring, an unacknowledged tile needs another tell. */
-  .beacon[data-live="true"] { outline: 2px solid var(--lamp); outline-offset: 2px; }
-  .beacon[data-live="true"]::after { animation: none; opacity: 0; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

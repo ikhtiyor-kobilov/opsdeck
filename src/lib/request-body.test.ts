@@ -55,8 +55,8 @@ describe("request bodies", () => {
   });
 
   it("answers a hostile list briefly", async () => {
-    const body = `{"title":"xxxx","serviceIds":[${Array(300_000).fill('""').join(",")}]}`;
-    const error = await readBody(new Request("http://localhost/api", { method: "POST", body }), opsForms.changeSchema).catch((e: Error) => e);
+    const body = `{"title":"xxxx","tags":[${Array(300_000).fill('""').join(",")}]}`;
+    const error = await readBody(new Request("http://localhost/api", { method: "POST", body }), forms.runbookInputSchema).catch((e: Error) => e);
     expect((error as Error).message.length).toBeLessThan(2000);
   });
 

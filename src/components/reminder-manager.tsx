@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Check, Loader2, Trash2 } from "lucide-react";
 import { ActionButton, DateTimeInput, ErrorNote, Field, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
-import { SectionLink } from "@/components/section-link";
 import { Time } from "@/components/time";
 import type { listReminders } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -73,17 +72,7 @@ export function ReminderRow({ reminder, ringing, canManage }: { reminder: Remind
       <div className="min-w-0 flex-1 basis-60">
         <p className="text-[14px] font-medium">{reminder.title}</p>
         {reminder.notes ? <p className="whitespace-pre-line text-[14px] text-muted">{reminder.notes}</p> : null}
-        <p className="text-[13px] text-muted">
-          {t(`rem.channel.${reminder.channelId}`)}
-          {reminder.incidentId ? (
-            <>
-              {", "}
-              <SectionLink href={`/incidents/${reminder.incidentId}`} className="link">
-                {reminder.incidentRef}
-              </SectionLink>
-            </>
-          ) : null}
-        </p>
+        <p className="text-[13px] text-muted">{t(`rem.channel.${reminder.channelId}`)}</p>
       </div>
       {canManage ? (
         <div className="flex items-start gap-1.5">

@@ -8,7 +8,6 @@ import { ActionButton } from "@/components/form";
 import { PrintButton } from "@/components/print-button";
 import { RedirectingDelete } from "@/components/redirecting-delete";
 import { RunChecklist, RunLauncher } from "@/components/run-mode";
-import { SectionLink } from "@/components/section-link";
 import { Time } from "@/components/time";
 import { TrackChip } from "@/components/track";
 import { Chip, PageHeader, Panel, PanelHeader } from "@/components/ui";
@@ -17,8 +16,7 @@ import { getI18n } from "@/lib/i18n";
 import { calloutLabels, parseRunSteps, renderMarkdown } from "@/lib/markdown";
 import { getRunbook } from "@/lib/queries";
 import { canWrite } from "@/lib/rbac";
-import { sectionsFor } from "@/lib/settings";
-import { INCIDENT_STATUS, RUNBOOK_STATUS, SEVERITY, cn } from "@/lib/utils";
+import { RUNBOOK_STATUS, cn } from "@/lib/utils";
 
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ version?: string }> };
 
@@ -35,7 +33,6 @@ export default async function RunbookPage({ params, searchParams }: Props) {
   const [{ t }, { slug }, { version }, user] = await Promise.all([getI18n(), params, searchParams, requireSection("runbooks")]);
   const data = await getRunbook(slug);
   if (!data) notFound();
-  const open = await sectionsFor(user.role);
   const { runbook } = data;
   const old = version && Number(version) !== runbook.version ? data.revisions.find((revision) => String(revision.version) === version) : undefined;
   const shown = old ?? runbook;
@@ -113,16 +110,6 @@ export default async function RunbookPage({ params, searchParams }: Props) {
                   </dd>
                 </>
               ) : null}
-              {data.serviceSlug ? (
-                <>
-                  <dt className="label">{t("common.service")}</dt>
-                  <dd>
-                    <SectionLink href={`/services/${data.serviceSlug}`} className="link">
-                      {data.serviceName}
-                    </SectionLink>
-                  </dd>
-                </>
-              ) : null}
               <dt className="label">{t("rb.duration")}</dt>
               <dd>{t("rb.minutes", { count: runbook.estimatedMinutes })}</dd>
               <dt className="label">{t("rb.author")}</dt>
@@ -166,22 +153,6 @@ export default async function RunbookPage({ params, searchParams }: Props) {
                       </span>
                     </span>
                     <span className={cn(run.status === "completed" ? "text-ok" : run.status === "aborted" ? "text-danger" : "text-accent")}>{t(`rb.run.${run.status}`)}</span>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          ) : null}
-          {open.has("incidents") && data.relatedIncidents.length > 0 ? (
-            <Panel as="section" className="no-print">
-              <PanelHeader title={t("rb.usedIn")} />
-              <ul className="divide-y divide-line">
-                {data.relatedIncidents.map((incident) => (
-                  <li key={incident.id}>
-                    <Link href={`/incidents/${incident.id}`} className="flex items-center gap-3 px-4 py-2.5 text-[14px] hover:bg-surface-2">
-                      <Chip className={SEVERITY[incident.severity].className}>{SEVERITY[incident.severity].label}</Chip>
-                      <span className="min-w-0 flex-1 truncate">{incident.title}</span>
-                      <span className={INCIDENT_STATUS[incident.status].text}>{t(`status.${incident.status}`)}</span>
-                    </Link>
                   </li>
                 ))}
               </ul>

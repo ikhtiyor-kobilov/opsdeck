@@ -13,40 +13,23 @@ import { translate } from "@/lib/dictionaries";
 
 export const PERMISSION_CATALOGUE: { key: string; category: string; description: string }[] = [
   { key: "content:read", category: "content", description: "Read the console" },
-  { key: "content:write", category: "content", description: "Create and edit runbooks, services, incidents" },
-  { key: "content:delete", category: "content", description: "Delete runbooks and services" },
-  { key: "incident:command", category: "incidents", description: "Declare and command incidents" },
-  {
-    key: "incident:edit-core",
-    category: "incidents",
-    description: "Edit core incident fields (title, severity, service, commander, runbook, detected time)",
-  },
+  { key: "content:write", category: "content", description: "Create and edit runbooks" },
+  { key: "content:delete", category: "content", description: "Delete runbooks and what others share" },
   { key: "runbook:run", category: "runbooks", description: "Execute runbooks as guided runs" },
   { key: "runbook:publish", category: "runbooks", description: "Publish runbooks" },
   { key: "reminder:manage", category: "operations", description: "Create alarms and reminders" },
   { key: "team:manage", category: "admin", description: "Manage members and roles" },
   { key: "rbac:manage", category: "admin", description: "Edit the permission matrix" },
-  { key: "integrations:manage", category: "admin", description: "Manage webhooks and alerting" },
-  { key: "alert:manage", category: "operations", description: "Acknowledge, resolve and escalate alerts" },
-  { key: "alert:configure", category: "admin", description: "Manage alert integrations and escalation policies" },
+  { key: "integrations:manage", category: "admin", description: "Manage Telegram and webhooks" },
   { key: "note:write", category: "knowledge", description: "Write notes" },
   { key: "document:write", category: "knowledge", description: "Write documents and guides, upload files" },
   { key: "sheet:write", category: "knowledge", description: "Create tables and fill them in" },
   { key: "workspace:manage", category: "admin", description: "Open the control panel: sections, workspace settings, everybody's content" },
   { key: "task:manage", category: "operations", description: "Create and work tasks" },
-  { key: "change:request", category: "changes", description: "Raise and implement change requests" },
-  { key: "change:approve", category: "changes", description: "Approve or reject change requests" },
-  { key: "oncall:manage", category: "operations", description: "Edit on-call schedules" },
-  { key: "oncall:override", category: "operations", description: "Take over or hand over a shift" },
-  { key: "monitor:manage", category: "operations", description: "Create and edit monitors and SLOs" },
-  { key: "deployment:write", category: "changes", description: "Report deployments, also from CI" },
-  { key: "asset:write", category: "operations", description: "Edit the inventory, also from scripts" },
-  { key: "backup:manage", category: "operations", description: "Edit backup jobs and record restore tests" },
-  { key: "postmortem:write", category: "incidents", description: "Write and publish postmortems" },
 ];
 
 /** Any of these opens the control panel; each of its pages checks its own. */
-export const ADMIN_PERMISSIONS = ["workspace:manage", "team:manage", "integrations:manage", "alert:configure"];
+export const ADMIN_PERMISSIONS = ["workspace:manage", "team:manage", "integrations:manage"];
 
 export const ROLE_KEYS = ["admin", "editor", "operator", "viewer"] as const;
 export type RoleKey = (typeof ROLE_KEYS)[number];
@@ -57,40 +40,23 @@ const DEFAULT_MATRIX: Record<string, string[]> = {
     "content:read",
     "content:write",
     "content:delete",
-    "incident:command",
     "runbook:run",
     "runbook:publish",
     "reminder:manage",
-    "alert:manage",
     "note:write",
     "document:write",
     "sheet:write",
     "task:manage",
-    "change:request",
-    "oncall:manage",
-    "oncall:override",
-    "monitor:manage",
-    "deployment:write",
-    "asset:write",
-    "backup:manage",
-    "postmortem:write",
   ],
-  // Engineer: runs runbooks and works incidents, does not curate knowledge or access.
+  // Engineer: runs runbooks, works tasks and writes texts, does not curate knowledge or access.
   operator: [
     "content:read",
-    "incident:command",
     "runbook:run",
     "reminder:manage",
-    "alert:manage",
     "note:write",
     "document:write",
     "sheet:write",
     "task:manage",
-    "change:request",
-    "oncall:override",
-    "deployment:write",
-    "asset:write",
-    "postmortem:write",
   ],
   viewer: ["content:read"],
 };

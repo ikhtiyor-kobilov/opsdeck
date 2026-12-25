@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "@/components/i18n-provider";
 import { formatInZone, formatRelative, type TimeStyle } from "@/lib/time";
-import { durationBetween } from "@/lib/utils";
 
 type Value = Date | string | null | undefined;
 
@@ -29,15 +28,5 @@ export function Time({ value, style = "datetime", className }: { value: Value; s
     <time dateTime={date.toISOString()} title={`${formatInZone(date, timeZone, "datetime", locale)} ${timeZone}`} className={className} suppressHydrationWarning>
       {relative ? formatRelative(date, locale, now) : formatInZone(date, timeZone, style, locale)}
     </time>
-  );
-}
-
-/** Running stopwatch from `since`, or the final duration once `until` is known. */
-export function Elapsed({ since, until, className }: { since: Date | string; until?: Value; className?: string }) {
-  const now = useTick(1000, !until);
-  return (
-    <span className={className} suppressHydrationWarning>
-      {durationBetween(since, until ?? new Date(now))}
-    </span>
   );
 }

@@ -1,9 +1,11 @@
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns";
-import { BlockList, isIP } from "node:net";
+import http from "node:http";
+import https from "node:https";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 
 /**
- * Where the server may connect to on somebody's behalf. Monitors exist to reach
- * internal hosts, so private networks stay open. What is closed is what only an
+ * Where the server may connect to on somebody's behalf. Webhooks may lead
+ * to internal hosts, so private networks stay open. What is closed is what only an
  * attacker would want: the metadata service of a cloud, which hands out
  * credentials, and the loopback of this very container.
  *
@@ -72,7 +74,7 @@ export function isBlockedAddress(address: string): boolean {
   return version === 0 ? false : blocked.check(plain, version === 6 ? "ipv6" : "ipv4");
 }
 
-export class BlockedAddressError extends Error {
+class BlockedAddressError extends Error {
   constructor() {
     super("This address is not allowed");
   }
@@ -81,7 +83,7 @@ export class BlockedAddressError extends Error {
 type LookupCallback = (error: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
 
 /** Drop-in for the `lookup` option of net, tls and http. */
-export function guardedLookup(hostname: string, options: LookupOptions, callback: LookupCallback) {
+function guardedLookup(hostname: string, options: LookupOptions, callback: LookupCallback) {
   dnsLookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error, "", 0);
     const allowed = addresses.filter(({ address }) => !isBlockedAddress(address));
@@ -92,6 +94,35 @@ export function guardedLookup(hostname: string, options: LookupOptions, callback
 }
 
 /** An address written as a number never goes through `lookup`, so it is checked by hand. */
-export function assertAllowedHost(host: string) {
+function assertAllowedHost(host: string) {
   if (isBlockedAddress(host)) throw new BlockedAddressError();
+}
+
+/** One request without following redirects: a redirect could lead where the first address may not. */
+export function guardedRequest(address: string, options: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }): Promise<{ status: number }> {
+  const url = new URL(address);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return Promise.reject(new Error("Must be an http(s) link"));
+  try {
+    assertAllowedHost(url.hostname);
+  } catch (error) {
+    return Promise.reject(error);
+  }
+  return new Promise((resolve, reject) => {
+    const request = (url.protocol === "https:" ? https : http).request(
+      url,
+      {
+        method: options.method,
+        headers: { accept: "*/*", ...options.headers, "content-length": String(Buffer.byteLength(options.body)) },
+        signal: options.signal,
+        agent: false,
+        lookup: guardedLookup as LookupFunction,
+      },
+      (response) => {
+        resolve({ status: response.statusCode ?? 0 });
+        response.destroy();
+      },
+    );
+    request.on("error", reject);
+    request.end(options.body);
+  });
 }

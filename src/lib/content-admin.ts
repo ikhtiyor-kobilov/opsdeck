@@ -1,7 +1,7 @@
 import { and, count, desc, eq, ilike, inArray, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { alerts, changes, documents, files, incidents, reminders, runbooks, services, sheets, tasks, users } from "@/db/schema";
+import { documents, files, reminders, runbooks, sheets, tasks, users } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth";
 import type { Visibility } from "@/lib/knowledge/options";
 import type { SectionKey } from "@/lib/sections";
@@ -12,7 +12,7 @@ import type { SectionKey } from "@/lib/sections";
  * without their title and can be deleted but not read, so "private" keeps
  * meaning what it says.
  */
-export const CONTENT_KINDS = ["tasks", "notes", "documents", "sheets", "files", "runbooks", "services", "incidents", "changes", "alerts", "reminders"] as const satisfies readonly SectionKey[];
+export const CONTENT_KINDS = ["tasks", "notes", "documents", "sheets", "files", "runbooks", "reminders"] as const satisfies readonly SectionKey[];
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 export const PAGE_SIZE = 50;
 export const MAX_BULK = 200;
@@ -43,10 +43,6 @@ const SOURCES: Record<ContentKind, Source> = {
   sheets: { table: sheets, id: sheets.id, title: sheets.title, detail: sheets.description, owner: sheets.ownerName, changed: sheets.updatedAt, entity: "sheet", href: path("/sheets/", sheets.id), personal: { ownerId: sheets.ownerId, visibility: sheets.visibility } },
   files: { table: files, id: files.id, title: files.name, detail: files.mimeType, owner: files.ownerName, changed: files.createdAt, entity: "file", href: path("/api/files/", files.key), where: eq(files.listed, true) },
   runbooks: { table: runbooks, id: runbooks.id, title: runbooks.title, detail: runbooks.category, owner: sql`(select ${users.name} from ${users} where ${users.id} = ${runbooks.authorId})`, changed: runbooks.updatedAt, entity: "runbook", href: path("/runbooks/", runbooks.slug) },
-  services: { table: services, id: services.id, title: services.name, detail: services.tier, owner: services.ownerTeam, changed: services.updatedAt, entity: "service", href: path("/services/", services.slug) },
-  incidents: { table: incidents, id: incidents.id, title: incidents.title, detail: incidents.ref, owner: sql`(select ${users.name} from ${users} where ${users.id} = ${incidents.commanderId})`, changed: incidents.updatedAt, entity: "incident", href: path("/incidents/", incidents.id) },
-  changes: { table: changes, id: changes.id, title: changes.title, detail: changes.ref, owner: sql`(select ${users.name} from ${users} where ${users.id} = ${changes.requesterId})`, changed: changes.updatedAt, entity: "change", href: path("/changes/", changes.id) },
-  alerts: { table: alerts, id: alerts.id, title: alerts.title, detail: alerts.source, owner: none, changed: alerts.lastReceivedAt, entity: "alert", href: path("/alerts?focus=", alerts.id) },
   reminders: { table: reminders, id: reminders.id, title: reminders.title, detail: none, owner: sql`(select ${users.name} from ${users} where ${users.id} = ${reminders.userId})`, changed: reminders.createdAt, entity: "reminder", href: none, personal: { ownerId: reminders.userId } },
 };
 
@@ -117,6 +113,6 @@ export async function reassignContent(kind: (typeof HAND_OVER)[number], ids: num
 export async function getStorage() {
   const [row] = (await db.execute(sql`
     select pg_database_size(current_database())::float as database,
-      (select coalesce(sum(size), 0)::float from files) + (select coalesce(sum(size), 0)::float from incident_attachments) as uploads`)).rows as { database: number; uploads: number }[];
+      (select coalesce(sum(size), 0)::float from files) as uploads`)).rows as { database: number; uploads: number }[];
   return { database: Number(row?.database ?? 0), uploads: Number(row?.uploads ?? 0) };
 }

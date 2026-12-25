@@ -7,7 +7,7 @@ export const ADMIN_TABS = [
   { href: "/admin/sections", key: "sections", needs: ["workspace:manage"] },
   { href: "/admin/content", key: "content", needs: ["workspace:manage"] },
   { href: "/admin/team", key: "team", needs: ["team:manage"] },
-  { href: "/admin/integrations", key: "integrations", needs: ["integrations:manage", "alert:configure"] },
+  { href: "/admin/integrations", key: "integrations", needs: ["integrations:manage"] },
   { href: "/admin/workspace", key: "workspace", needs: ["workspace:manage"] },
   { href: "/admin/activity", key: "activity", needs: ["team:manage"] },
 ] as const;

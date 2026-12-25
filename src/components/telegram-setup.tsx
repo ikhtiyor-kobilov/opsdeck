@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Send } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { ActionButton, CheckField, ErrorNote, Field, useAction } from "@/components/form";
 import { useI18n } from "@/components/i18n-provider";
 import { Panel, PanelHeader } from "@/components/ui";
 import { api } from "@/lib/client";
 
-const FLAGS = ["alertOnDeclare", "alertOnResolve", "alertOnEscalation", "alertOnTasks", "alertOnReminders"] as const;
+const FLAGS = ["alertOnTasks", "alertOnReminders"] as const;
 
 type BotState = {
   configured: boolean;
@@ -16,7 +16,6 @@ type BotState = {
   webhook: { url: string; pending_update_count: number; last_error_message?: string } | null;
   audience: number;
   polling: boolean;
-  defaultChatId: string;
   flags: Record<(typeof FLAGS)[number], boolean>;
 };
 
@@ -25,7 +24,7 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
   const { run, pending, error } = useAction();
   const [state, setState] = useState<BotState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [form, setForm] = useState({ token: "", chatId: "", flags: {} as BotState["flags"] });
+  const [form, setForm] = useState({ token: "", flags: {} as BotState["flags"] });
 
   const load = useCallback(
     () =>
@@ -36,7 +35,7 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
         }
         setLoadError(null);
         setState(result.data);
-        setForm({ token: "", chatId: result.data.defaultChatId, flags: result.data.flags });
+        setForm({ token: "", flags: result.data.flags });
       }),
     [],
   );
@@ -46,7 +45,7 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
 
   if (!state) return <Panel className="p-5">{loadError ? <ErrorNote>{loadError}</ErrorNote> : <div className="skeleton h-40 w-full" />}</Panel>;
 
-  const save = () => void run("/api/settings", { method: "PATCH", body: { telegram: { ...(form.token ? { botToken: form.token } : {}), defaultChatId: form.chatId, ...form.flags } } }, { toast: t("common.saved"), then: () => void load() });
+  const save = () => void run("/api/settings", { method: "PATCH", body: { telegram: { ...(form.token ? { botToken: form.token } : {}), ...form.flags } } }, { toast: t("common.saved"), then: () => void load() });
   const webhookOn = Boolean(state.webhook?.url);
 
   return (
@@ -68,12 +67,9 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
               <li>{t("tgs.step3")}</li>
             </ol>
           )}
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="max-w-sm">
             <Field label={t("tgs.token")} hint={state.configured ? t("tgs.tokenKept") : undefined}>
               <input type="password" autoComplete="off" className="input" value={form.token} onChange={(event) => setForm({ ...form, token: event.target.value })} />
-            </Field>
-            <Field label={t("tgs.chat")} hint={t("tgs.chatHint")}>
-              <input className="input" placeholder="-1001234567890" value={form.chatId} onChange={(event) => setForm({ ...form, chatId: event.target.value })} />
             </Field>
           </div>
           <fieldset className="space-y-2.5">
@@ -88,16 +84,9 @@ export function TelegramSetup({ publicUrl }: { publicUrl: string }) {
               {pending ? <Loader2 size={15} className="animate-spin" /> : null} {t("common.save")}
             </button>
             {state.configured ? (
-              <>
-                {state.defaultChatId ? (
-                  <ActionButton className="btn btn-ghost" url="/api/telegram" body={{ action: "test" }} toast={t("tgs.testSent")}>
-                    <Send size={15} /> {t("tgs.test")}
-                  </ActionButton>
-                ) : null}
-                <ActionButton className="btn btn-ghost" url="/api/settings" method="PATCH" body={{ telegram: { botToken: null } }} confirm={t("tgs.removeAsk")} then={() => void load()}>
-                  {t("tgs.remove")}
-                </ActionButton>
-              </>
+              <ActionButton className="btn btn-ghost" url="/api/settings" method="PATCH" body={{ telegram: { botToken: null } }} confirm={t("tgs.removeAsk")} then={() => void load()}>
+                {t("tgs.remove")}
+              </ActionButton>
             ) : null}
           </div>
         </form>

@@ -2,7 +2,6 @@ import { admin } from "@/lib/dictionary/admin";
 import { core } from "@/lib/dictionary/core";
 import { knowledge } from "@/lib/dictionary/knowledge";
 import { ops } from "@/lib/dictionary/ops";
-import { platform } from "@/lib/dictionary/platform";
 import { work } from "@/lib/dictionary/work";
 
 /**
@@ -22,7 +21,7 @@ export const LOCALE_META: Record<Locale, { label: string; short: string }> = {
 
 export const DEFAULT_LOCALE: Locale = "uz";
 
-const entries = { ...core, ...ops, ...work, ...knowledge, ...platform, ...admin };
+const entries = { ...core, ...ops, ...work, ...knowledge, ...admin };
 
 export type DictKey = keyof typeof entries;
 

@@ -28,23 +28,14 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       pulse={pulse}
       theme={isTheme(theme) ? theme : "night"}
       collapsed={jar.get(SIDEBAR_COOKIE)?.value === "compact"}
-      statusPage={settings.statusPagePublic}
       effects={user.preferences.effects ?? settings.effects}
       workspaceName={settings.workspaceName}
       open={open}
       can={{
-        approve: hasPermission(user.role, "change:approve"),
         admin: ADMIN_PERMISSIONS.some((permission) => hasPermission(user.role, permission)),
-        incident: hasPermission(user.role, "incident:command"),
-        note: hasPermission(user.role, "note:write"),
         task: hasPermission(user.role, "task:manage"),
         document: hasPermission(user.role, "document:write"),
-        sheet: hasPermission(user.role, "sheet:write"),
         runbook: hasPermission(user.role, "content:write"),
-        change: hasPermission(user.role, "change:request"),
-        deployment: hasPermission(user.role, "deployment:write"),
-        monitor: hasPermission(user.role, "monitor:manage"),
-        asset: hasPermission(user.role, "asset:write"),
       }}
     >
       {children}

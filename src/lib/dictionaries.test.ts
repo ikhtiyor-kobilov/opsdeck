@@ -6,7 +6,6 @@ import { admin } from "@/lib/dictionary/admin";
 import { core } from "@/lib/dictionary/core";
 import { knowledge } from "@/lib/dictionary/knowledge";
 import { ops } from "@/lib/dictionary/ops";
-import { platform } from "@/lib/dictionary/platform";
 import { work } from "@/lib/dictionary/work";
 
 const root = path.resolve(__dirname, "..");
@@ -67,7 +66,7 @@ describe("dictionary", () => {
   });
 
   it("defines each key in one place", () => {
-    const keys = [core, ops, work, knowledge, platform, admin].flatMap((part) => Object.keys(part));
+    const keys = [core, ops, work, knowledge, admin].flatMap((part) => Object.keys(part));
     expect(keys.filter((key, index) => keys.indexOf(key) !== index)).toEqual([]);
   });
 
